@@ -1,0 +1,785 @@
+/* Mes comptes — appli locale chiffrée. Les données ne quittent jamais l'appareil. */
+'use strict';
+{
+const APPV='1.0.0';
+/* ================= outils ================= */
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clone=o=>JSON.parse(JSON.stringify(o));
+const fE=new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'});
+const fE0=new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:0});
+const fCmp=new Intl.NumberFormat('fr-FR',{notation:'compact',maximumFractionDigits:1});
+const r2=n=>Math.round((+n||0)*100)/100;
+const eur=n=>fE.format(r2(n));
+const eur0=n=>fE0.format(Math.round(+n||0));
+const sgn=n=>(n>0.004?'+':n<-0.004?'−':'')+eur(Math.abs(n));
+const sgn0=n=>(n>0.5?'+':n<-0.5?'−':'')+eur0(Math.abs(n));
+const fin=n=>String(r2(n)).replace('.',',');
+const cls=n=>n>0.004?'pos':n<-0.004?'neg':'';
+const pad=n=>String(n).padStart(2,'0');
+const dstr=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const today=()=>dstr(new Date());
+const addDays=(s,n)=>{const d=new Date(s+'T12:00:00');d.setDate(d.getDate()+n);return dstr(d)};
+const ym=d=>String(d).slice(0,7);
+const okd=x=>/^\d{4}-\d{2}-\d{2}$/.test(x);
+const okm=x=>/^\d{4}-\d{2}$/.test(x);
+const MOIS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+const MC=['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
+const mLabel=m=>MOIS[+m.slice(5,7)-1]+' '+m.slice(0,4);
+const addM=(m,k)=>{let y=+m.slice(0,4),mo=+m.slice(5,7)-1+k;y+=Math.floor(mo/12);mo=((mo%12)+12)%12;return y+'-'+pad(mo+1)};
+const lastDay=m=>m+'-'+pad(new Date(+m.slice(0,4),+m.slice(5,7),0).getDate());
+const frD=d=>d?d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4):'';
+const frDs=d=>d?d.slice(8,10)+'/'+d.slice(5,7):'';
+const fmtAt=s=>{const d=new Date(s);return isNaN(d)?'':pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear()+' à '+pad(d.getHours())+'h'+pad(d.getMinutes())};
+const uid=()=>{const b=crypto.getRandomValues(new Uint8Array(6));return Array.from(b,x=>x.toString(36).padStart(2,'0')).join('').slice(0,9)+Date.now().toString(36).slice(-4)};
+const lsGet=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const nl=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase();
+const ICON_E='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+const ICON_D='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+const ICON_R='<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" style="vertical-align:-2px"><path d="M4 12a8 8 0 0 1 14-5l2-2v6h-6l2.5-2.5A5.5 5.5 0 0 0 6.5 12M20 12a8 8 0 0 1-14 5l-2 2v-6h6l-2.5 2.5A5.5 5.5 0 0 0 17.5 12" fill="currentColor"/></svg>';
+const LOGO='<img src="icons/icon-192.png" width="34" height="34" alt="" style="border-radius:8px">';
+
+function parseAmount(s){
+  if(s==null)return NaN;s=String(s).trim();if(!s)return NaN;let neg=false;
+  if(/^\(.*\)$/.test(s)){neg=true;s=s.slice(1,-1)}
+  s=s.replace(/EUR/gi,'').replace(/[\s  €$]/g,'').replace(/[−–]/g,'-');
+  if(s.endsWith('-')){neg=!neg;s=s.slice(0,-1)}
+  if(s.startsWith('+'))s=s.slice(1);
+  if(s.startsWith('-')){neg=!neg;s=s.slice(1)}
+  const lc=s.lastIndexOf(','),ld=s.lastIndexOf('.');
+  if(lc>-1&&ld>-1){s=lc>ld?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'')}
+  else if(lc>-1){s=(s.match(/,/g).length>1)?s.replace(/,/g,''):s.replace(',','.')}
+  else if(ld>-1&&s.match(/\./g).length>1){s=s.replace(/\./g,'')}
+  if(!/^\d*\.?\d+$/.test(s))return NaN;const n=parseFloat(s);return neg?-n:n;
+}
+const okD=(y,mo,d)=>mo>=1&&mo<=12&&d>=1&&d<=31&&y>1970&&y<2100?y+'-'+pad(mo)+'-'+pad(d):null;
+function parseDate(s){
+  s=String(s||'').trim();let m=s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);if(m)return okD(+m[1],+m[2],+m[3]);
+  m=s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/);if(m){let y=+m[3];if(y<100)y+=2000;return okD(y,+m[2],+m[1])}return null;
+}
+function parseCSV(t,sep){
+  const rows=[];let row=[],f='',q=false;
+  for(let i=0;i<t.length;i++){const c=t[i];
+    if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+    else if(c==='"'&&f.trim()===''){q=true;f=''}
+    else if(c===sep){row.push(f);f=''}
+    else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}
+    else f+=c}
+  if(f!==''||row.length){row.push(f);rows.push(row)}
+  return rows.filter(r=>r.some(c=>c.trim()!=='')).map(r=>r.map(c=>c.trim()));
+}
+function detectSep(t){const L=t.split(/\r?\n/).slice(0,40);let best=';',bn=-1;for(const s of [';','\t',',','|']){const n=L.filter(l=>l.includes(s)).length;if(n>bn){bn=n;best=s}}return best}
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:type||'application/octet-stream'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
+
+/* ================= chiffrement ================= */
+const te=new TextEncoder(),td=new TextDecoder();
+const rand=n=>crypto.getRandomValues(new Uint8Array(n));
+function u8b64(u8){let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s)}
+function b64u8(s){const b=atob(s);const u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
+const PW_ITER=600000,RC_ITER=100000;
+const aadFor=user=>te.encode('mes-comptes:v1:'+user);
+async function kdf(secret,salt,iter){const base=await crypto.subtle.importKey('raw',te.encode(secret),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function aesEnc(key,bytes,aad){const iv=rand(12);const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad},key,bytes));return{iv:u8b64(iv),ct:u8b64(ct)}}
+async function aesDec(key,o,aad){return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:b64u8(o.iv),additionalData:aad},key,b64u8(o.ct)))}
+const importDek=raw=>crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
+async function wrapDek(secret,iter,dekRaw,aad){const salt=rand(16);const k=await kdf(secret,salt,iter);return{salt:u8b64(salt),iter,...(await aesEnc(k,dekRaw,aad))}}
+async function unwrapDek(secret,w,aad){const k=await kdf(secret,b64u8(w.salt),w.iter);return aesDec(k,w,aad)}
+const normUser=u=>String(u||'').trim().toLowerCase();
+const normRc=s=>String(s||'').toUpperCase().replace(/[^A-Z2-7]/g,'');
+
+/* ----- code horaire (TOTP, RFC 6238, période 3600 s) ----- */
+const PERIOD=3600,B32='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function b32enc(u8){let bits=0,val=0,out='';for(const b of u8){val=(val<<8)|b;bits+=8;while(bits>=5){out+=B32[(val>>>(bits-5))&31];bits-=5}val&=(1<<bits)-1}if(bits>0)out+=B32[(val<<(5-bits))&31];return out}
+function b32dec(s){s=normRc(s);let bits=0,val=0;const out=[];for(const c of s){val=(val<<5)|B32.indexOf(c);bits+=5;if(bits>=8){out.push((val>>>(bits-8))&255);bits-=8}val&=(1<<bits)-1}return new Uint8Array(out)}
+async function hotp(secret,counter){const key=await crypto.subtle.importKey('raw',secret,{name:'HMAC',hash:'SHA-1'},false,['sign']);const buf=new ArrayBuffer(8),dv=new DataView(buf);dv.setUint32(0,Math.floor(counter/2**32));dv.setUint32(4,counter>>>0);const h=new Uint8Array(await crypto.subtle.sign('HMAC',key,buf));const o=h[19]&15;const bin=((h[o]&127)<<24)|(h[o+1]<<16)|(h[o+2]<<8)|h[o+3];return String(bin%1e6).padStart(6,'0')}
+async function totpOk(secret,code){code=String(code||'').replace(/\D/g,'');if(code.length!==6)return false;const step=Math.floor(Date.now()/1000/PERIOD);for(const d of [0,-1,1])if(await hotp(secret,step+d)===code)return true;return false}
+const minsLeft=()=>Math.ceil((PERIOD-(Math.floor(Date.now()/1000)%PERIOD))/60);
+function otpUri(secretB32,user){const lab=encodeURIComponent('Mes comptes:'+user);return 'otpauth://totp/'+lab+'?secret='+secretB32+'&issuer='+encodeURIComponent('Mes comptes')+'&algorithm=SHA1&digits=6&period='+PERIOD}
+function qrSvg(text){try{const q=qrcode(0,'M');q.addData(text);q.make();return q.createSvgTag({cellSize:5,margin:2,scalable:true})}catch(e){return '<p class="err">QR code indisponible : utilisez la clé ci-dessous.</p>'}}
+function fmtRc(s){return s.match(/.{1,4}/g).join('-')}
+function pwScore(p,user){let s=0;if(p.length>=10)s++;if(p.length>=14)s++;if(/[a-z]/.test(p)&&/[A-Z]/.test(p))s++;if(/\d/.test(p))s++;if(/[^A-Za-z0-9]/.test(p))s++;const low=p.toLowerCase();if(['motdepasse','password','azerty','qwerty','123456','soleil','bonjour'].some(w=>low.includes(w))||(user&&low.includes(user)))s=Math.min(s,1);if(/^(.)\1+$/.test(p))s=0;return Math.min(4,s)}
+const PW_TXT=['Trop faible','Faible','Moyen','Bon','Excellent'];
+
+/* ----- stockage local (IndexedDB, repli localStorage) ----- */
+const Store={db:null,
+  async open(){if(this.db)return this.db;this.db=await new Promise((res,rej)=>{const r=indexedDB.open('mes-comptes',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});return this.db},
+  async get(k){try{const db=await this.open();return await new Promise((res,rej)=>{const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}catch(e){try{const v=localStorage.getItem('mc-'+k);return v?JSON.parse(v):undefined}catch(x){return undefined}}},
+  async set(k,v){try{const db=await this.open();await new Promise((res,rej)=>{const tx=db.transaction('kv','readwrite');tx.objectStore('kv').put(v,k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})}catch(e){localStorage.setItem('mc-'+k,JSON.stringify(v))}},
+  async del(k){try{const db=await this.open();await new Promise((res,rej)=>{const tx=db.transaction('kv','readwrite');tx.objectStore('kv').delete(k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})}catch(e){}try{localStorage.removeItem('mc-'+k)}catch(e){}}
+};
+const guard={get(){try{return JSON.parse(localStorage.getItem('mc-guard')||'{}')}catch(e){return{}}},set(g){try{localStorage.setItem('mc-guard',JSON.stringify(g))}catch(e){}},
+  fail(){const g=this.get();g.f=(g.f||0)+1;if(g.f>=5)g.u=Date.now()+Math.min(15*60e3,30e3*2**(g.f-5));this.set(g)},ok(){this.set({})},wait(){const g=this.get();return g.u&&g.u>Date.now()?Math.ceil((g.u-Date.now())/1000):0}};
+
+/* ================= données par défaut ================= */
+const TYPES={courant:'Compte courant',livret:'Livret / épargne',joint:'Compte joint',autre:'Autre'};
+const EVERY={1:'tous les mois',3:'tous les 3 mois',6:'tous les 6 mois',12:'tous les ans'};
+const DEF_CATS=[['logement','Logement','dep',700],['courses','Courses','dep',400],['transport','Transport et carburant','dep',150],['factures','Énergie et factures','dep',150],['credits','Crédits et prêts','dep',0],['sante','Santé','dep',40],['abos','Abonnements','dep',40],['loisirs','Loisirs et sorties','dep',120],['shopping','Shopping','dep',100],['famille','Enfants et famille','dep',80],['impots','Impôts et taxes','dep',0],['divers','Divers','dep',60],['salaire','Salaire','rev',0],['aides','Aides et allocations','rev',0],['autres_rev','Autres revenus','rev',0],['virement','Virement entre comptes','int',0]].map(([id,name,kind,budget])=>({id,name,kind,budget}));
+const PROTECT=['virement','divers','autres_rev'];
+const ENSURE=['virement','divers','autres_rev','credits'];
+const DEF_RULES=[['CARREFOUR','courses'],['LECLERC','courses'],['AUCHAN','courses'],['LIDL','courses'],['INTERMARCHE','courses'],['ALDI','courses'],['MONOPRIX','courses'],['SUPER U','courses'],['TOTALENERGIES','transport'],['TOTAL','transport'],['ESSO','transport'],['SHELL','transport'],['SNCF','transport'],['PEAGE','transport'],['EDF','factures'],['ENGIE','factures'],['ORANGE','factures'],['FREE','factures'],['SFR','factures'],['BOUYGUES','factures'],['PHARMACIE','sante'],['DOCTOLIB','sante'],['NETFLIX','abos'],['SPOTIFY','abos'],['DISNEY','abos'],['AMAZON','shopping'],['LOYER','logement'],['ECHEANCE PRET','credits'],['CREDIT','credits'],['SALAIRE','salaire'],['CAF','aides'],['DGFIP','impots'],['IMPOT','impots']].map(([kw,cat])=>({kw,cat}));
+const blank=()=>({v:1,accounts:[{id:'cc',name:'Compte courant',type:'courant',initial:0}],cats:clone(DEF_CATS).map(c=>({...c,budget:0})),rules:clone(DEF_RULES),ops:[],recs:[],prefs:{autolock:5,lastExport:''}});
+
+/* ================= récurrentes ================= */
+const occDate=(r,m)=>m+'-'+pad(Math.min(r.day,+lastDay(m).slice(8)));
+function occs(r,fromM,toDate){const out=[];let m=r.start,g=0;while(m<fromM&&g<2000){m=addM(m,r.every);g++}while(g++<2000){if(r.end&&m>r.end)break;const d=occDate(r,m);if(d>toDate)break;out.push([m,d]);m=addM(m,r.every)}return out}
+const nextFrom=r=>r.done?addM(r.done,r.every):r.start;
+function genOcc(s,r,m,d){
+  const base='r-'+r.id+'-'+m,an=id=>(s.accounts.find(a=>a.id===id)||{name:'compte'}).name;
+  if(r.type==='vir'){if(s.ops.some(o=>o.id===base+'-a'))return 0;s.ops.push({id:base+'-a',date:d,label:r.label||'Virement vers '+an(r.to),amount:-r.amount,acc:r.acc,cat:'virement',link:base,rec:r.id},{id:base+'-b',date:d,label:r.label||'Virement depuis '+an(r.acc),amount:r.amount,acc:r.to,cat:'virement',link:base,rec:r.id});return 1}
+  if(s.ops.some(o=>o.id===base))return 0;s.ops.push({id:base,date:d,label:r.label,amount:r.type==='dep'?-r.amount:r.amount,acc:r.acc,cat:r.cat,rec:r.id});return 1;
+}
+function runRecurring(){const t=today();let n=0;S.recs.forEach(r=>{if(!r.active)return;const L=occs(r,nextFrom(r),t);L.slice(-120).forEach(([m,d])=>{n+=genOcc(S,r,m,d)});if(L.length)r.done=L[L.length-1][0]});return n}
+function upcoming(fromDate,toDate){const out=[];S.recs.forEach(r=>{if(!r.active)return;occs(r,nextFrom(r),toDate).forEach(([m,d])=>{if(d>fromDate)out.push({r,m,d})})});return out.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0)}
+const recSign=(r,acc)=>r.type==='rev'?(acc==null||r.acc===acc?r.amount:0):r.type==='dep'?(acc==null||r.acc===acc?-r.amount:0):(acc==null?0:(r.acc===acc?-r.amount:0)+(r.to===acc?r.amount:0));
+
+function norm(o){
+  const b=blank();if(!o||typeof o!=='object')return b;
+  const arr=x=>Array.isArray(x)?x:[];const n=x=>{const v=+x;return isFinite(v)?v:0};const str=x=>typeof x==='string'?x:(x==null?'':String(x));
+  const s={v:1,
+    accounts:arr(o.accounts).filter(a=>a&&a.id).map(a=>({id:str(a.id),name:str(a.name)||'Compte',type:TYPES[a.type]?a.type:'autre',initial:r2(n(a.initial))})),
+    cats:arr(o.cats).filter(c=>c&&c.id).map(c=>({id:str(c.id),name:str(c.name)||'Catégorie',kind:['dep','rev','int'].includes(c.kind)?c.kind:'dep',budget:Math.max(0,n(c.budget))})),
+    rules:Array.isArray(o.rules)?o.rules.filter(r=>r&&r.kw&&r.cat).map(r=>({kw:str(r.kw),cat:str(r.cat)})):clone(DEF_RULES),
+    ops:arr(o.ops).filter(x=>x&&x.id&&okd(x.date)).map(x=>{const r={id:str(x.id),date:x.date,label:str(x.label),amount:r2(n(x.amount)),acc:str(x.acc),cat:str(x.cat)||'divers'};if(x.link)r.link=str(x.link);if(x.note)r.note=str(x.note);if(x.rec)r.rec=str(x.rec);return r}),
+    recs:arr(o.recs).filter(r=>r&&r.id).map(r=>({id:str(r.id),label:str(r.label),amount:Math.abs(r2(n(r.amount))),type:['dep','rev','vir'].includes(r.type)?r.type:'dep',cat:str(r.cat)||'divers',acc:str(r.acc),to:str(r.to),day:Math.min(31,Math.max(1,Math.round(n(r.day))||1)),every:[1,3,6,12].includes(+r.every)?+r.every:1,start:okm(r.start)?r.start:ym(today()),end:okm(r.end)?r.end:'',credit:!!r.credit,done:okm(r.done)?r.done:'',active:r.active!==false})),
+    prefs:{autolock:[1,5,15,30].includes(+(o.prefs&&o.prefs.autolock))?+o.prefs.autolock:5,lastExport:str(o.prefs&&o.prefs.lastExport)}};
+  if(!s.cats.length)s.cats=clone(DEF_CATS);
+  for(const id of ENSURE)if(!s.cats.some(c=>c.id===id))s.cats.push(clone(DEF_CATS.find(c=>c.id===id)));
+  return s;
+}
+
+/* ================= état ================= */
+let S=null,CM={},V=null,dataKey=null,USER='',lastAct=Date.now(),pendingSave=null,saving=Promise.resolve(),saveErr=false;
+const F={q:'',acc:'',cat:'',m:'',n:100};
+let BM=ym(today()),imp=null,histData=[],geo=null;
+const catMap=()=>Object.fromEntries(S.cats.map(c=>[c.id,c]));
+const kindOf=id=>(CM[id]||{kind:'dep'}).kind;
+const catName=id=>(CM[id]||{name:'Sans catégorie'}).name;
+const accName=id=>(S.accounts.find(a=>a.id===id)||{name:'Compte supprimé'}).name;
+const accType=id=>(S.accounts.find(a=>a.id===id)||{}).type;
+function ruleCat(label){const L=' '+nl(label).replace(/[^A-Z0-9]+/g,' ')+' ';for(const r of S.rules){const k=nl(r.kw).replace(/[^A-Z0-9]+/g,' ').trim();if(k&&CM[r.cat]&&L.includes(' '+k+' '))return r.cat}return null}
+const guessCat=(label,amt)=>ruleCat(label)||(amt>=0?'autres_rev':'divers');
+
+/* ================= calculs ================= */
+function balances(upTo){const b={};S.accounts.forEach(a=>b[a.id]=a.initial||0);S.ops.forEach(o=>{if(o.acc in b&&(!upTo||o.date<=upTo))b[o.acc]+=o.amount});return b}
+const sumB=b=>Object.values(b).reduce((t,v)=>t+v,0);
+function monthStats(m){let rev=0,dep=0;const byCat={};S.ops.forEach(o=>{if(ym(o.date)!==m)return;const k=kindOf(o.cat);if(k==='int')return;if(o.amount>=0)rev+=o.amount;else dep-=o.amount;if(k==='dep')byCat[o.cat]=(byCat[o.cat]||0)-o.amount});return{rev,dep,byCat}}
+function isRecLike(o){if(o.rec)return true;return S.recs.some(r=>r.active&&r.type!=='vir'&&r.acc===o.acc&&r.cat===o.cat&&Math.abs(Math.abs(o.amount)-r.amount)<=Math.max(1,r.amount*0.02))}
+function varSpent(m){let s=0;S.ops.forEach(o=>{if(ym(o.date)!==m||o.amount>=0||kindOf(o.cat)==='int'||isRecLike(o))return;s-=o.amount});return s}
+function varAvg(){
+  const cur=ym(today()),first=S.ops.reduce((mn,o)=>o.date<mn?o.date:mn,'9999-99-99');
+  const ms=[1,2,3].map(k=>addM(cur,-k)).filter(m=>first<=m+'-05');
+  if(ms.length)return{v:ms.reduce((s,m)=>s+varSpent(m),0)/ms.length,how:ms.length>1?'moyenne de vos '+ms.length+' derniers mois':'votre dernier mois'};
+  const rm={};S.recs.forEach(r=>{if(r.active&&r.type==='dep')rm[r.cat]=(rm[r.cat]||0)+r.amount/r.every});
+  return{v:S.cats.filter(c=>c.kind==='dep').reduce((s,c)=>s+Math.max(0,(+c.budget||0)-(rm[c.id]||0)),0),how:'d’après vos budgets'};
+}
+function recMonthly(){const cur=ym(today());let inc=0,fix=0,cred=0,sav=0;S.recs.forEach(r=>{if(!r.active||(r.end&&r.end<cur))return;const v=r.amount/r.every;if(r.type==='rev')inc+=v;else if(r.type==='dep'){fix+=v;if(r.credit)cred+=v}else if(accType(r.to)==='livret'&&accType(r.acc)!=='livret')sav+=v});return{inc,fix,cred,sav}}
+function plan(){
+  const t=today(),cur=ym(t),eom=lastDay(cur),R=recMonthly(),Va=varAvg(),ms=monthStats(cur),up=upcoming(t,eom);
+  let upIn=0,upOut=0,savUp=0;up.forEach(x=>{if(x.r.type==='rev')upIn+=x.r.amount;else if(x.r.type==='dep')upOut+=x.r.amount;else if(accType(x.r.to)==='livret'&&accType(x.r.acc)!=='livret')savUp+=x.r.amount});
+  const varLeft=Math.max(0,Va.v-varSpent(cur)),endMonth=ms.rev+upIn-ms.dep-upOut-varLeft;
+  const savDone=S.ops.filter(o=>ym(o.date)===cur&&o.cat==='virement'&&o.amount>0&&accType(o.acc)==='livret'&&!(o.link&&S.ops.some(p=>p.link===o.link&&p.id!==o.id&&accType(p.acc)==='livret'))).reduce((s,o)=>s+o.amount,0);
+  return{R,V:Va,ms,upIn,upOut,varLeft,endMonth,saved:savDone+savUp,capacity:R.inc-R.fix-Va.v};
+}
+function projection(){
+  const t=today(),cur=ym(t),Vv=varAvg().v,end=lastDay(addM(cur,5)),up=upcoming(t,end);let bal=sumB(balances(t)),varLeft=Math.max(0,Vv-varSpent(cur));const out=[];
+  for(let k=0;k<6;k++){const m=addM(cur,k);up.forEach(x=>{if(ym(x.d)===m)bal+=recSign(x.r)});bal-=k===0?varLeft:Vv;out.push({m,v:bal,f:true})}
+  return out;
+}
+
+/* ================= coffre chiffré ================= */
+async function saveVault(){if(!V)return;V.saved=new Date().toISOString();await Store.set('vault',V)}
+async function encData(){return aesEnc(dataKey,te.encode(JSON.stringify(S)),aadFor(V.user))}
+function save(){if(!S||!dataKey)return;setStore('Enregistrement…');clearTimeout(pendingSave);pendingSave=setTimeout(()=>{pendingSave=null;flush()},400)}
+function flush(){saving=saving.then(async()=>{if(!S||!dataKey)return;try{V.data=await encData();await saveVault();saveErr=false;setStore('Chiffré et enregistré sur cet appareil')}catch(e){saveErr=true;setStore('Échec de l’enregistrement',true)}});return saving}
+function setStore(t,warn){const e=$('#store');if(!e)return;e.textContent=t;e.classList.toggle('warn',!!warn)}
+async function createVault(user,pw,secretU8,rcCode,data){
+  const aad=aadFor(user),dek=rand(32);
+  const v={app:'mes-comptes',v:1,user,kdf:'PBKDF2-SHA256',pw:await wrapDek(pw,PW_ITER,dek,aad),rc:await wrapDek(normRc(rcCode),RC_ITER,dek,aad)};
+  const key=await importDek(dek);dek.fill(0);
+  v.mfa=await aesEnc(key,secretU8,aad);
+  v.data=await aesEnc(key,te.encode(JSON.stringify(data)),aad);
+  v.saved=new Date().toISOString();
+  return{v,key};
+}
+function validVault(v){return v&&v.app==='mes-comptes'&&v.v===1&&v.user&&v.pw&&v.pw.salt&&v.rc&&v.mfa&&v.data}
+
+/* ================= écrans d'accès ================= */
+const G=$('#gcard');let SU=null,LG=null,gateTimer=null;
+function showGate(html,wide){clearInterval(gateTimer);$('#app').hidden=true;$('#gate').hidden=false;G.className='gcard'+(wide?' w':'');G.innerHTML=html;const f=G.querySelector('input:not([type=checkbox]):not([type=file])');if(f)setTimeout(()=>f.focus(),30)}
+const dots=(n,of)=>'<div class="steps-dots" aria-label="Étape '+n+' sur '+of+'">'+Array.from({length:of},(_,i)=>'<i class="'+(i<n?'on':'')+'"></i>').join('')+'</div>';
+const head=(t,sub)=>'<div class="glogo">'+LOGO+'Mes comptes</div><h1 style="font-size:28px">'+t+'</h1>'+(sub?'<p class="hint" style="margin:0">'+sub+'</p>':'');
+function gWelcome(){
+  showGate(head('Bienvenue','Votre appli de comptes, privée : tout reste chiffré sur cet appareil. Rien n’est envoyé sur internet.')+
+    '<button class="btn wide" type="button" data-g="setup">Première fois : créer mon accès</button>'+
+    '<label class="btn ghost wide" for="g-vault">J’ai déjà l’appli sur un autre appareil</label><input type="file" id="g-vault" accept=".json,application/json" class="vh">'+
+    '<p class="hint" style="margin:0">Deuxième bouton : choisissez le <b>fichier chiffré</b> téléchargé depuis l’autre appareil (Réglages → Télécharger le fichier chiffré), puis connectez-vous avec le même identifiant, le même mot de passe et le même code.</p><p class="err" id="g-err"></p>'+installBtn());
+}
+function gSetup1(recover){
+  showGate((recover?'':dots(1,4))+head(recover?'Nouveau mot de passe':'Créer votre accès',recover?'Votre code de secours est bon. Choisissez un nouveau mot de passe.':'Choisissez un identifiant et un mot de passe. Il n’existe aucun moyen de récupérer le mot de passe sans le code de secours que vous recevrez à l’étape 3.')+
+    '<form id="g-form" class="frow" style="gap:12px" novalidate>'+(recover?'':'<div class="frow"><label for="g-user">Identifiant</label><input id="g-user" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="40" placeholder="ex. dieu"></div>')+
+    '<div class="frow"><label for="g-pw">Mot de passe</label><input id="g-pw" type="password" autocomplete="new-password" maxlength="200"><div class="meter2"><i id="g-meter"></i></div><span class="hint" id="g-pwtxt" style="margin:0">Au moins 10 caractères. Astuce : une phrase facile à retenir, ex. « MonChat-mange-3-croquettes ! »</span></div>'+
+    '<div class="frow"><label for="g-pw2">Confirmer le mot de passe</label><input id="g-pw2" type="password" autocomplete="new-password" maxlength="200"></div>'+
+    '<label class="chk"><input type="checkbox" id="g-show"> Afficher les mots de passe</label><p class="err" id="g-err"></p>'+
+    '<div class="gfoot"><button class="btn ghost" type="button" data-g="'+(recover?'login':'welcome')+'">Retour</button><button class="btn" type="submit">Continuer</button></div></form>');
+  G.querySelector('#g-form').onsubmit=e=>{e.preventDefault();
+    const user=recover?SU.user:normUser(val('g-user')),pw=val('g-pw'),pw2=val('g-pw2');
+    if(!recover&&!/^[a-z0-9._@-]{3,40}$/.test(user))return gErr('Identifiant : 3 à 40 caractères (lettres sans accent, chiffres, . _ - @).');
+    if(pw.length<10)return gErr('Le mot de passe doit faire au moins 10 caractères.');
+    if(pwScore(pw,user)<2)return gErr('Mot de passe trop facile à deviner : ajoutez des mots, des chiffres ou des symboles.');
+    if(pw!==pw2)return gErr('Les deux mots de passe ne sont pas identiques.');
+    SU=Object.assign(SU||{},{user,pw});
+    if(recover)return gSetup2(true);
+    gSetup2(false);
+  };
+}
+function gErr(t){const e=$('#g-err');if(e)e.textContent=t;return false}
+function gSetup2(recover){
+  if(!SU.secret)SU.secret=rand(20);const b32=b32enc(SU.secret);
+  showGate((recover?'':dots(2,4))+head('Second code (toutes les heures)','À chaque ouverture, en plus du mot de passe, l’appli demandera un code à 6 chiffres affiché par une appli d’authentification sur votre téléphone. Ce code change toutes les heures.')+
+    '<div class="callout"><b>Sur votre téléphone Android :</b><ol class="gsteps" style="margin-top:6px"><li>Installez <b>Aegis Authenticator</b> (gratuit, Google Play Store).</li><li>Dans Aegis, touchez <b>+</b> puis <b>Scanner un code QR</b>, et visez le carré ci-dessous.</li><li>Tapez ici le code à 6 chiffres qu’Aegis affiche.</li></ol></div>'+
+    '<div class="qr">'+qrSvg(otpUri(b32,SU.user))+'</div>'+
+    '<a class="btn ghost wide" href="'+esc(otpUri(b32,SU.user))+'">Vous êtes sur le téléphone ? Ajouter directement dans Aegis</a>'+
+    '<details><summary class="lnk" style="display:inline">Le scan ne marche pas ? Saisie manuelle</summary><p class="hint">Dans Aegis : + → Saisir manuellement, puis recopiez :</p><div class="secret">'+esc(b32.match(/.{1,4}/g).join(' '))+'</div><dl class="params" style="margin-top:8px"><dt>Nom</dt><dd>Mes comptes ('+esc(SU.user)+')</dd><dt>Type</dt><dd>TOTP</dd><dt>Algorithme</dt><dd>SHA1</dd><dt>Chiffres</dt><dd>6</dd><dt>Période</dt><dd>3600 secondes</dd></dl></details>'+
+    '<form id="g-form" class="frow" style="gap:12px" novalidate><div class="frow"><label for="g-code">Code affiché par Aegis</label><input id="g-code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000"></div><p class="hint" style="margin:0" id="g-left"></p><p class="err" id="g-err"></p>'+
+    '<div class="gfoot"><button class="btn ghost" type="button" data-g="'+(recover?'login':'setup')+'">Retour</button><button class="btn" type="submit">Vérifier</button></div></form>',true);
+  const tick=()=>{const e=$('#g-left');if(e)e.textContent='Le code change dans '+minsLeft()+' min. Si votre appli affiche un code qui change toutes les 30 secondes, elle ne gère pas les codes d’une heure : utilisez Aegis.'};tick();gateTimer=setInterval(tick,30000);
+  G.querySelector('#g-form').onsubmit=async e=>{e.preventDefault();
+    if(!(await totpOk(SU.secret,val('g-code'))))return gErr('Code incorrect. Vérifiez que vous tapez le code de « Mes comptes » dans Aegis, et que l’heure du téléphone et de cet appareil est juste.');
+    if(recover)return finishRecover();
+    SU.rc=b32enc(rand(20));gSetup3();
+  };
+}
+function gSetup3(){
+  showGate(dots(3,4)+head('Votre code de secours','Si vous oubliez votre mot de passe ou perdez votre téléphone, ce code est le <b>seul</b> moyen de rouvrir l’appli.')+
+    '<div class="secret" style="font-size:18px">'+esc(fmtRc(SU.rc))+'</div>'+
+    '<div class="callout warn">Recopiez-le <b>sur papier</b> et rangez-le en lieu sûr (pas dans le téléphone). Sans lui, un mot de passe oublié = données perdues.</div>'+
+    '<button class="btn sm ghost" type="button" data-g="copy-rc">Copier le code</button>'+
+    '<label class="chk"><input type="checkbox" id="g-ok"> J’ai recopié mon code de secours et je l’ai rangé.</label><p class="err" id="g-err"></p>'+
+    '<div class="gfoot"><span></span><button class="btn" type="button" data-g="setup4">Continuer</button></div>',true);
+}
+function gSetup4(){
+  showGate(dots(4,4)+head('Vos données','Dernière étape. Par quoi voulez-vous commencer ?')+
+    '<button class="btn wide" type="button" data-g="start-blank">Partir de zéro</button>'+
+    '<label class="btn ghost wide" for="g-old">Reprendre la sauvegarde de l’ancienne appli</label><input type="file" id="g-old" accept=".json,application/json" class="vh">'+
+    '<p class="hint" style="margin:0">Pour le 2<sup>e</sup> bouton : dans l’ancienne appli (sur Claude), allez dans Réglages → « Télécharger une sauvegarde », puis choisissez ce fichier ici. Seuls les comptes, opérations, récurrentes et catégories sont repris (la bourse a maintenant sa propre appli).</p><p class="err" id="g-err"></p>');
+}
+async function finishSetup(data){
+  showGate(head('Création du coffre…')+'<p class="busy">Chiffrement de vos données (quelques secondes)…</p>');
+  try{const {v,key}=await createVault(SU.user,SU.pw,SU.secret,SU.rc,data);await Store.set('vault',v);V=v;dataKey=key;USER=v.user;S=norm(data);lsSet('mc-lastuser',SU.user);SU=null;
+    try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+    enterApp(true);toast('Votre coffre est créé. Commencez par vos comptes dans Réglages.');location.hash='#reglages';
+  }catch(e){gSetup4();gErr('Erreur pendant la création : '+(e&&e.message||e))}
+}
+function gLogin(msg,typed){
+  LG=null;const w=guard.wait();
+  showGate(head('Bonjour','Ouvrez votre coffre.')+
+    '<form id="g-form" class="frow" style="gap:12px" novalidate><div class="frow"><label for="g-user">Identifiant</label><input id="g-user" autocomplete="username" autocapitalize="none" spellcheck="false" value="'+esc(typed||lsGet('mc-lastuser')||'')+'"></div>'+
+    '<div class="frow"><label for="g-pw">Mot de passe</label><input id="g-pw" type="password" autocomplete="current-password"></div><p class="err" id="g-err">'+esc(msg||'')+'</p>'+
+    '<button class="btn wide" type="submit" id="g-go"'+(w?' disabled':'')+'>'+(w?'Patientez '+w+' s':'Continuer')+'</button></form>'+
+    '<div class="gfoot"><button class="lnk" type="button" data-g="recover">Mot de passe oublié ou téléphone perdu ?</button>'+installBtn(true)+'</div>');
+  if(typed||lsGet('mc-lastuser'))setTimeout(()=>{const p=$('#g-pw');if(p)p.focus()},40);
+  if(w){gateTimer=setInterval(()=>{const s=guard.wait(),b=$('#g-go');if(!b)return;if(s){b.textContent='Patientez '+s+' s';b.disabled=true}else{b.textContent='Continuer';b.disabled=false;clearInterval(gateTimer)}},1000)}
+  G.querySelector('#g-form').onsubmit=async e=>{e.preventDefault();if(guard.wait())return;
+    const user=normUser(val('g-user')),pw=val('g-pw');if(!user||!pw)return gErr('Indiquez votre identifiant et votre mot de passe.');
+    $('#g-go').disabled=true;$('#g-go').textContent='Vérification…';
+    let key=null;
+    try{const raw=await unwrapDek(pw,V.pw,aadFor(V.user));if(user!==V.user){raw.fill(0);throw 0}key=await importDek(raw);raw.fill(0)}catch(x){key=null}
+    if(!key){guard.fail();return gLogin('Identifiant ou mot de passe incorrect.'+(guard.get().f>=3?' Après 5 erreurs, l’appli impose une attente.':''),val('g-user'))}
+    try{const sec=await aesDec(key,V.mfa,aadFor(V.user));LG={key,sec};lsSet('mc-lastuser',user);gMfa()}catch(x){gLogin('Coffre endommagé. Importez un fichier chiffré de sauvegarde.')}
+  };
+}
+function gMfa(){
+  let tries=0;
+  showGate(head('Code de sécurité','Ouvrez Aegis sur votre téléphone et tapez le code de « Mes comptes ».')+
+    '<form id="g-form" class="frow" style="gap:12px" novalidate><input id="g-code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" aria-label="Code à 6 chiffres"><p class="hint" style="margin:0" id="g-left"></p><p class="err" id="g-err"></p>'+
+    '<button class="btn wide" type="submit" id="g-go">Ouvrir</button></form><div class="gfoot"><button class="lnk" type="button" data-g="login">Retour</button><button class="lnk" type="button" data-g="recover">Téléphone perdu ?</button></div>');
+  const t=()=>{const e=$('#g-left');if(e)e.textContent='Le code actuel change dans '+minsLeft()+' min.'};t();gateTimer=setInterval(t,30000);
+  const inp=$('#g-code');inp.addEventListener('input',()=>{if(inp.value.replace(/\D/g,'').length===6)G.querySelector('#g-form').requestSubmit()});
+  G.querySelector('#g-form').onsubmit=async e=>{e.preventDefault();if(!LG)return gLogin();
+    if(!(await totpOk(LG.sec,inp.value))){tries++;guard.fail();inp.value='';if(tries>=3||guard.wait())return gLogin('Trop de codes incorrects. Recommencez.');return gErr('Code incorrect. Vérifiez l’heure de votre téléphone.')}
+    $('#g-go').disabled=true;$('#g-go').textContent='Ouverture…';
+    try{const raw=await aesDec(LG.key,V.data,aadFor(V.user));S=norm(JSON.parse(td.decode(raw)));dataKey=LG.key;USER=V.user;LG.sec.fill(0);LG=null;guard.ok();enterApp()}catch(x){gLogin('Impossible de lire les données. Importez un fichier chiffré de sauvegarde.')}
+  };
+}
+function gRecover(){
+  showGate(head('Code de secours','Tapez le code de secours noté lors de la création (8 groupes de 4 caractères). Vous choisirez ensuite un nouveau mot de passe et une nouvelle appli de code.')+
+    '<form id="g-form" class="frow" style="gap:12px" novalidate><div class="frow"><label for="g-rc">Code de secours</label><input id="g-rc" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH-…" style="font-family:ui-monospace,Menlo,Consolas,monospace"></div><p class="err" id="g-err"></p>'+
+    '<div class="gfoot"><button class="btn ghost" type="button" data-g="login">Retour</button><button class="btn" type="submit" id="g-go">Vérifier</button></div></form>');
+  G.querySelector('#g-form').onsubmit=async e=>{e.preventDefault();if(guard.wait())return gErr('Trop d’essais : patientez '+guard.wait()+' s.');
+    const code=normRc(val('g-rc'));if(code.length<20)return gErr('Ce code est trop court.');
+    $('#g-go').disabled=true;$('#g-go').textContent='Vérification…';
+    try{const raw=await unwrapDek(code,V.rc,aadFor(V.user));SU={user:V.user,dekRaw:raw,recover:true};guard.ok();gSetup1(true)}catch(x){guard.fail();$('#g-go').disabled=false;$('#g-go').textContent='Vérifier';gErr('Code de secours incorrect.')}
+  };
+}
+async function finishRecover(){
+  showGate(head('Mise à jour du coffre…')+'<p class="busy">Chiffrement…</p>');
+  const aad=aadFor(V.user),raw=SU.dekRaw,key=await importDek(raw);
+  V.pw=await wrapDek(SU.pw,PW_ITER,raw,aad);
+  SU.rc=b32enc(rand(20));V.rc=await wrapDek(SU.rc,RC_ITER,raw,aad);raw.fill(0);
+  V.mfa=await aesEnc(key,SU.secret,aad);
+  const d=await aesDec(key,V.data,aad);S=norm(JSON.parse(td.decode(d)));dataKey=key;USER=V.user;await saveVault();
+  const rc=SU.rc;SU=null;
+  showGate(head('C’est réparé','Nouveau mot de passe et nouveau code enregistrés. Voici votre <b>nouveau</b> code de secours (l’ancien ne marche plus) :')+'<div class="secret" style="font-size:18px">'+esc(fmtRc(rc))+'</div><div class="callout warn">Recopiez-le sur papier avant de continuer.</div><button class="btn wide" type="button" data-g="enter">Ouvrir mes comptes</button>',true);
+}
+async function importVaultFile(file,errSel){
+  try{const v=JSON.parse(await file.text());if(!validVault(v))throw 0;return v}catch(e){const el=$(errSel);if(el)el.textContent='Ce fichier n’est pas un fichier chiffré de « Mes comptes ».';return null}
+}
+let deferredInstall=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;document.querySelectorAll('[data-g="install"]').forEach(b=>b.hidden=false);const i=$('#inst');if(i)i.hidden=false});
+const installBtn=(sm)=>'<button class="'+(sm?'lnk':'btn ghost wide')+'" type="button" data-g="install"'+(deferredInstall?'':' hidden')+'>Installer l’appli sur cet appareil</button>';
+async function doInstall(){if(!deferredInstall)return;deferredInstall.prompt();try{await deferredInstall.userChoice}catch(e){}deferredInstall=null;document.querySelectorAll('[data-g="install"]').forEach(b=>b.hidden=true);const i=$('#inst');if(i)i.hidden=true}
+
+G.addEventListener('click',async e=>{const b=e.target.closest('[data-g]');if(!b)return;const g=b.dataset.g;
+  if(g==='setup'){SU={};gSetup1(false)}else if(g==='welcome'){SU=null;gWelcome()}else if(g==='login'){SU=null;gLogin()}else if(g==='recover')gRecover();
+  else if(g==='copy-rc'){try{await navigator.clipboard.writeText(fmtRc(SU.rc));b.textContent='Copié'}catch(x){b.textContent='Copie impossible : recopiez à la main'}}
+  else if(g==='setup4'){if(!checked('g-ok'))return gErr('Cochez la case pour confirmer que vous avez noté le code.');gSetup4()}
+  else if(g==='start-blank')finishSetup(blank());
+  else if(g==='enter')enterApp();
+  else if(g==='install')doInstall();
+});
+G.addEventListener('change',async e=>{const el=e.target;
+  if(el.id==='g-show'){['g-pw','g-pw2'].forEach(id=>{const i=$('#'+id);if(i)i.type=el.checked?'text':'password'})}
+  else if(el.id==='g-vault'){const f=el.files[0];el.value='';if(!f)return;const v=await importVaultFile(f,'#g-err');if(!v)return;V=v;await Store.set('vault',v);lsSet('mc-lastuser',v.user);gLogin()}
+  else if(el.id==='g-old'){const f=el.files[0];el.value='';if(!f)return;try{const o=JSON.parse(await f.text());if(!o||!Array.isArray(o.accounts))throw 0;finishSetup(norm(o))}catch(x){gErr('Ce fichier n’est pas une sauvegarde de l’ancienne appli.')}}
+});
+G.addEventListener('input',e=>{if(e.target.id==='g-pw'&&$('#g-meter')){const sc=pwScore(e.target.value,SU&&SU.user||normUser(val('g-user')));const m=$('#g-meter');m.style.width=(e.target.value?(sc+1)*20:0)+'%';m.style.background=sc>=3?'var(--pos)':sc>=2?'var(--brown)':'var(--neg)';$('#g-pwtxt').textContent=e.target.value?'Solidité : '+PW_TXT[sc]:'Au moins 10 caractères.'}});
+
+/* ================= entrer / verrouiller ================= */
+function enterApp(){
+  clearInterval(gateTimer);$('#gate').hidden=true;$('#app').hidden=false;G.innerHTML='';
+  CM=catMap();lastAct=Date.now();
+  const n=runRecurring();if(n){save();setTimeout(()=>toast(n+' opération'+(n>1?'s récurrentes ajoutées':' récurrente ajoutée')+' depuis votre dernière visite'),400)}
+  render();setStore('Chiffré et enregistré sur cet appareil');
+}
+async function lock(reason){
+  if(!S)return;if(pendingSave){clearTimeout(pendingSave);pendingSave=null;await flush()}else await saving;
+  clearDom();gLogin(reason||'');
+}
+function clearDom(){
+  S=null;dataKey=null;CM={};imp=null;histData=[];geo=null;closeModal();$('#toast').hidden=true;
+  ['h-total','h-sub','h-kpis','a-accs','a-plan','a-cats','a-up','a-last','o-tot','o-list','o-acc','o-cat','o-m','rc-sum','rc-list','rc-up','b-sum','b-plan','b-cats','b-6m','b-rev','imp','r-accs','r-rules','sec-kv','s-hist','last-export'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=''});
+  $('#o-q').value='';Object.assign(F,{q:'',acc:'',cat:'',m:'',n:100});
+}
+['pointerdown','keydown','wheel','touchstart'].forEach(ev=>addEventListener(ev,()=>{lastAct=Date.now()},{passive:true}));
+setInterval(()=>{if(S&&Date.now()-lastAct>(S.prefs.autolock||5)*60e3)lock('Verrouillée automatiquement après '+S.prefs.autolock+' min sans utilisation.')},10000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S){if(Date.now()-lastAct>(S.prefs.autolock||5)*60e3)lock('Verrouillée automatiquement.');else tick()}});
+
+/* ================= interface : outils ================= */
+let undoFn=null,toastT=null;
+function toast(msg,undo){$('#tmsg').textContent=msg;undoFn=undo||null;$('#tundo').hidden=!undo;$('#toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{$('#toast').hidden=true;undoFn=null},7000)}
+function commit(msg,fn,silent){const prev=JSON.stringify(S);fn();CM=catMap();render();save();if(msg)toast(msg,silent?null:()=>{if(!S)return;S=JSON.parse(prev);CM=catMap();render();save();toast('Modification annulée')})}
+let mOk=null,mLast=null;
+function openModal(title,body,ok,okLabel,danger){mLast=document.activeElement;$('#mtitle').textContent=title;$('#mbody').innerHTML=body;$('#merr').textContent='';const b=$('#mok');b.textContent=okLabel||'Enregistrer';b.className='btn'+(danger?' danger':'');b.disabled=false;mOk=ok;$('#modal').hidden=false;setTimeout(()=>{($('#mbody input:not([type=radio]):not([type=checkbox]):not([disabled]),#mbody select')||b).focus()},30)}
+function closeModal(){$('#modal').hidden=true;mOk=null;$('#mbody').innerHTML='';if(mLast&&mLast.focus&&document.contains(mLast))mLast.focus()}
+function ask(title,text,okLabel,fn){openModal(title,'<p style="margin:0">'+text+'</p>',()=>{fn()},okLabel,true)}
+const val=id=>{const e=document.getElementById(id);return e?e.value:''};
+const checked=id=>{const e=document.getElementById(id);return !!(e&&e.checked)};
+function focusSel(el){if(!el||el===document.body||!el.dataset)return null;if(el.id)return '#'+CSS.escape(el.id);if(el.dataset.bud!==undefined)return '[data-bud="'+CSS.escape(el.dataset.bud)+'"]';if(el.dataset.act)return '[data-act="'+CSS.escape(el.dataset.act)+'"]'+(el.dataset.id!==undefined?'[data-id="'+CSS.escape(el.dataset.id)+'"]':'');return null}
+function refocus(fn){setTimeout(()=>{if(!S)return;const sel=focusSel(document.activeElement);fn();if(sel){const n=document.querySelector(sel);if(n)n.focus()}},0)}
+const empty=t=>'<p class="empty">'+t+'</p>';
+const kpi=(l,v,sub)=>'<div class="kpi"><span>'+l+'</span><b>'+v+'</b><small>'+(sub||'')+'</small></div>';
+const accOpts=sel=>S.accounts.map(a=>'<option value="'+esc(a.id)+'"'+(a.id===sel?' selected':'')+'>'+esc(a.name)+'</option>').join('');
+const catOptsAll=sel=>[['dep','Dépenses'],['rev','Revenus'],['int','Mouvements internes']].map(([k,l])=>'<optgroup label="'+l+'">'+S.cats.filter(c=>c.kind===k).map(c=>'<option value="'+esc(c.id)+'"'+(c.id===sel?' selected':'')+'>'+esc(c.name)+'</option>').join('')+'</optgroup>').join('');
+function catOpts(t,sel){return S.cats.filter(c=>c.kind===t||c.kind==='int'||c.id===sel).map(c=>'<option value="'+esc(c.id)+'"'+(c.id===sel?' selected':'')+'>'+esc(c.name)+'</option>').join('')}
+const recDesc=r=>(r.every===1?'le '+r.day+' de chaque mois':EVERY[r.every]+', le '+r.day)+(r.end?' · jusqu’en '+mLabel(r.end):'');
+new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document.body,{childList:true,subtree:true});
+
+/* ================= rendu ================= */
+const VIEWS=['accueil','operations','recurrentes','budget','importer','reglages'];
+const view=()=>{const h=location.hash.slice(1);return VIEWS.includes(h)?h:'accueil'};
+function render(){
+  if(!S)return;const v=view();
+  document.querySelectorAll('.view').forEach(s=>s.hidden=s.id!=='v-'+v);
+  document.querySelectorAll('#tabs a').forEach(a=>{const on=a.getAttribute('href')==='#'+v;a.classList.toggle('on',on);if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  ({accueil:rHome,operations:rOps,recurrentes:rRec,budget:rBudget,importer:rImport,reglages:rReg})[v]();
+}
+const byDateDesc=(a,b)=>a.date<b.date?1:a.date>b.date?-1:0;
+function opRows(L,full){
+  return '<div class="scroll"><table class="tbl stack"><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th>'+(full?'<th>Compte</th>':'')+'<th class="r">Montant</th><th class="act"><span class="vh">Actions</span></th></tr></thead><tbody>'+
+  L.map(o=>'<tr><td class="nw">'+frD(o.date)+'</td><td><span>'+esc(o.label)+(o.rec?' <span class="chip rec" title="Opération récurrente">'+ICON_R+' auto</span>':'')+(o.note?'<small>'+esc(o.note)+'</small>':'')+(!full?'<small>'+esc(accName(o.acc))+'</small>':'')+'</span></td><td><span class="chip">'+esc(catName(o.cat))+'</span></td>'+(full?'<td>'+esc(accName(o.acc))+'</td>':'')+'<td class="r num '+cls(o.amount)+'">'+sgn(o.amount)+'</td><td class="act"><button class="ib" type="button" data-act="op-edit" data-id="'+esc(o.id)+'" aria-label="Modifier" title="Modifier">'+ICON_E+'</button><button class="ib" type="button" data-act="op-del" data-id="'+esc(o.id)+'" aria-label="Supprimer" title="Supprimer">'+ICON_D+'</button></td></tr>').join('')+'</tbody></table></div>';
+}
+function upRows(L,max){
+  return L.length?L.slice(0,max).map(x=>{const v=recSign(x.r);return '<div class="uprow"><b>'+frDs(x.d)+'</b><span>'+esc(x.r.label||(x.r.type==='vir'?'Virement vers '+accName(x.r.to):catName(x.r.cat)))+'<small>'+esc(x.r.type==='vir'?accName(x.r.acc)+' → '+accName(x.r.to):accName(x.r.acc))+'</small></span><span class="num '+cls(v)+'">'+(x.r.type==='vir'?eur(x.r.amount):sgn(v))+'</span></div>'}).join('')+(L.length>max?'<p class="hint">… et '+(L.length-max)+(L.length-max>1?' autres.':' autre.')+'</p>':''):empty('Aucune échéance prévue. Ajoutez vos opérations récurrentes (salaire, loyer, crédits…) dans l’onglet Récurrentes.');
+}
+function planHTML(){
+  const P=plan(),mn=MOIS[+ym(today()).slice(5,7)-1],more=P.endMonth-P.saved;
+  if(!P.R.inc&&!P.ms.rev&&!S.recs.length)return '<p style="margin:0">Pour estimer ce que vous pouvez mettre de côté, l’appli doit connaître vos revenus. Ajoutez votre salaire et vos autres revenus réguliers dans <a href="#recurrentes">Récurrentes</a>, ou saisissez les opérations du mois.</p><p class="hint">Le calcul se met ensuite à jour tout seul à chaque opération.</p>';
+  let h=P.endMonth>=0?'<span class="hint" style="margin:0">En '+mn+', il devrait vous rester environ</span><p class="big md" style="margin:4px 0 6px">'+eur0(P.endMonth)+'</p><p style="margin:0">'+(P.saved>0?'Déjà prévu vers votre épargne : <b>'+eur0(P.saved)+'</b>. '+(more>=1?'Vous pourriez encore mettre de côté <b class="pos">'+eur0(more)+'</b>.':'C’est déjà tout ce qui reste : n’en mettez pas plus.'):'C’est la somme que vous pouvez mettre de côté ce mois-ci.')+'</p>'
+    :'<div class="callout warn"><b>Attention :</b> à ce rythme, il manquera environ <b>'+eur0(-P.endMonth)+'</b> à la fin de '+mn+'. Mieux vaut ne rien mettre de côté ce mois-ci et surveiller les dépenses.</div>';
+  h+='<div class="eq"><div><span>Reçu ce mois</span><b class="num pos">'+sgn(P.ms.rev)+'</b></div>'+(P.upIn?'<div><span>Revenus encore attendus</span><b class="num pos">'+sgn(P.upIn)+'</b></div>':'')+'<div><span>Déjà dépensé</span><b class="num neg">'+sgn(-P.ms.dep)+'</b></div>'+(P.upOut?'<div><span>Prélèvements encore à venir</span><b class="num neg">'+sgn(-P.upOut)+'</b></div>':'')+'<div><span>Dépenses courantes encore probables<small>courses, essence, sorties… ('+esc(P.V.how)+')</small></span><b class="num neg">'+sgn(-P.varLeft)+'</b></div><div class="tot"><span>Reste prévu fin '+mn+'</span><b class="num '+cls(P.endMonth)+'">'+sgn(P.endMonth)+'</b></div></div>';
+  h+='<p class="hint" style="margin-top:12px">Un mois habituel : revenus réguliers '+eur0(P.R.inc)+' − charges fixes '+eur0(P.R.fix)+(P.R.cred?' (dont crédits '+eur0(P.R.cred)+')':'')+' − dépenses courantes '+eur0(P.V.v)+' = <b class="'+cls(P.capacity)+'">'+sgn0(P.capacity)+' par mois</b> d’épargne possible. Gardez une petite marge pour les imprévus.</p>';
+  return h;
+}
+function rHome(){
+  const t=today(),cur=ym(t),eom=lastDay(cur),b=balances(t),bank=sumB(b),ms=monthStats(cur),bud=S.cats.filter(c=>c.kind==='dep').reduce((s,c)=>s+(+c.budget||0),0),mn=MOIS[+cur.slice(5,7)-1],pl=plan(),up30=upcoming(t,addDays(t,30)),upM=upcoming(t,eom);
+  const eomB={};S.accounts.forEach(a=>{eomB[a.id]=b[a.id]+upM.reduce((s,x)=>s+recSign(x.r,a.id),0)});
+  $('#h-total').textContent=eur(bank);
+  $('#h-sub').textContent=S.accounts.length+' compte'+(S.accounts.length>1?'s':'')+' · au '+frD(t);
+  $('#h-kpis').innerHTML=kpi('Fin '+mn+' prévue',eur0(sumB(eomB)),upM.length?'après '+upM.length+' échéance'+(upM.length>1?'s':'')+' à venir':'aucune échéance à venir')+
+    kpi('Dépensé en '+mn,eur(ms.dep),bud?(ms.dep>bud?'<span class="neg">'+eur0(ms.dep-bud)+' au-dessus du budget</span>':'reste '+eur0(bud-ms.dep)+' sur '+eur0(bud)+' de budget'):'')+
+    kpi('Reçu en '+mn,eur(ms.rev),'solde du mois : <span class="'+cls(ms.rev-ms.dep)+'">'+sgn(ms.rev-ms.dep)+'</span>')+
+    kpi('À mettre de côté',pl.endMonth>=0?eur0(pl.endMonth):'<span class="neg">'+eur0(0)+'</span>',pl.endMonth>=0?'estimation pour '+mn:'<span class="neg">manque prévu : '+eur0(-pl.endMonth)+'</span>');
+  histData=[];for(let k=-11;k<0;k++){const m=addM(cur,k);histData.push({m,v:sumB(balances(lastDay(m)))})}
+  histData.push({m:cur,v:bank,today:true});projection().forEach(p=>histData.push(p));drawHist();
+  $('#a-accs').innerHTML=S.accounts.length?S.accounts.map(a=>{const ch=eomB[a.id]-b[a.id];return '<button class="row" type="button" data-act="filter" data-id="acc:'+esc(a.id)+'"><span><b>'+esc(a.name)+'</b><small>'+TYPES[a.type]+'</small></span><span class="r"><span class="num '+(b[a.id]<0?'neg':'')+'">'+eur(b[a.id])+'</span>'+(Math.abs(ch)>0.004?'<small>fin '+mn+' : '+eur(eomB[a.id])+'</small>':'')+'</span></button>'}).join(''):empty('Aucun compte. Ajoutez votre premier compte avec le bouton « + Compte ».');
+  $('#a-plan').innerHTML=planHTML();
+  $('#a-mt').textContent='Dépenses de '+mn;
+  const cats=Object.entries(ms.byCat).filter(([,v])=>v>0.004).sort((x,y)=>y[1]-x[1]);const mx=Math.max(1,...cats.map(c=>c[1]));
+  $('#a-cats').innerHTML=cats.length?'<div class="bars">'+cats.map(([id,v])=>'<button class="bar" type="button" data-act="filter" data-id="cat:'+esc(id)+'|m:'+cur+'" title="Voir les opérations"><span class="bl">'+esc(catName(id))+'</span><span class="bt"><i style="width:'+(v/mx*100).toFixed(1)+'%"></i></span><span class="bv">'+eur(v)+'</span></button>').join('')+'</div>':empty('Aucune dépense ce mois-ci pour l’instant.');
+  $('#a-up').innerHTML=upRows(up30,7);
+  const last=[...S.ops].filter(o=>o.date<=t).sort(byDateDesc).slice(0,6);
+  $('#a-last').innerHTML=last.length?opRows(last,false):empty('Aucune opération. Cliquez sur « + Opération » en haut, ou importez un relevé de votre banque.');
+}
+function niceStep(x){const p=Math.pow(10,Math.floor(Math.log10(x||1)));const f=x/p;return(f<=1?1:f<=2?2:f<=5?5:10)*p}
+function drawHist(){
+  const s=$('#s-hist');if(!s)return;const W=s.clientWidth,H=s.clientHeight;if(!S||!W||!H||histData.length<2){s.innerHTML='';geo=null;return}
+  const narrow=W<560,m={l:4,r:narrow?52:70,t:44,b:28},n=histData.length,iT=Math.max(0,histData.findIndex(d=>d.today));
+  const vals=histData.map(d=>d.v);let lo=Math.min(...vals),hi=Math.max(...vals);
+  if(lo>=0)lo=Math.max(0,lo-(hi-lo)*0.8);if(hi-lo<1){hi+=100;lo-=100}
+  const st=niceStep((hi-lo)/4);lo=Math.floor(lo/st)*st;hi=Math.ceil(hi/st)*st;
+  const iw=W-m.l-m.r,ih=H-m.t-m.b,X=i=>m.l+iw*i/(n-1),Y=v=>m.t+ih*(1-(v-lo)/(hi-lo));
+  const P=histData.map((d,i)=>[X(i),Y(d.v)]);
+  const path=(a,z)=>{let p='M'+P[a][0].toFixed(1)+','+P[a][1].toFixed(1);for(let i=a+1;i<=z;i++){const [x0,y0]=P[i-1],[x1,y1]=P[i],c=(x1-x0)/2;p+=' C'+(x0+c).toFixed(1)+','+y0.toFixed(1)+' '+(x1-c).toFixed(1)+','+y1.toFixed(1)+' '+x1.toFixed(1)+','+y1.toFixed(1)}return p};
+  const sol=path(0,iT),fc=iT<n-1?path(iT,n-1):'';
+  const areaS=sol+' L'+X(iT).toFixed(1)+','+H+' L'+X(0).toFixed(1)+','+H+' Z',areaF=fc?fc+' L'+X(n-1).toFixed(1)+','+H+' L'+X(iT).toFixed(1)+','+H+' Z':'';
+  let g='';for(let v=lo;v<=hi+st/2;v+=st){const y=Y(v).toFixed(1);g+='<line class="gl" x1="'+m.l+'" x2="'+(W-m.r)+'" y1="'+y+'" y2="'+y+'"/><text class="tk" x="'+(W-m.r+8)+'" y="'+(+y+4)+'">'+esc(fCmp.format(v))+' €</text>'}
+  let c='';for(let k=1;k<=6;k++)c+='<path class="cont" transform="translate(0,'+(k*13)+')" d="'+sol+'"/>';
+  const stp=narrow?3:(n>16&&W<900?2:1);let x='';
+  histData.forEach((d,i)=>{if((i-iT)%stp!==0&&i!==iT)return;if(i!==iT&&Math.abs(i-iT)<stp)return;x+='<text class="tk" x="'+X(i).toFixed(1)+'" y="'+(H-8)+'" text-anchor="'+(i===0?'start':i===n-1?'end':'middle')+'"'+(i===iT?' style="font-weight:800;fill:var(--ink)"':'')+'>'+(i===iT?'auj.':MC[+d.m.slice(5,7)-1])+'</text>'});
+  const [tx,ty]=P[iT],[ex,ey]=P[n-1];
+  let lab='<line class="tl" x1="'+tx.toFixed(1)+'" x2="'+tx.toFixed(1)+'" y1="'+(m.t-10)+'" y2="'+(H-26)+'"/>';
+  if(fc&&ex-tx>110)lab+='<text class="tk" x="'+(tx+8).toFixed(1)+'" y="'+(H-32)+'">prévision →</text>';
+  lab+='<circle class="dot" cx="'+tx.toFixed(1)+'" cy="'+ty.toFixed(1)+'" r="6"/><text class="lv" x="'+(tx-10).toFixed(1)+'" y="'+(ty-14).toFixed(1)+'" text-anchor="end">'+esc(eur0(histData[iT].v))+' aujourd’hui</text>';
+  if(fc){lab+='<circle class="dot f" cx="'+ex.toFixed(1)+'" cy="'+ey.toFixed(1)+'" r="5"/>';if(ex-tx>150)lab+='<text class="lv f" x="'+(ex-4).toFixed(1)+'" y="'+(ey-14).toFixed(1)+'" text-anchor="end">≈ '+esc(eur0(histData[n-1].v))+' fin '+MC[+histData[n-1].m.slice(5,7)-1]+'</text>'}
+  s.innerHTML='<defs><clipPath id="clipLand"><path d="'+areaS+'"/></clipPath></defs>'+g+(areaF?'<path class="land f" d="'+areaF+'"/>':'')+'<path class="land" d="'+areaS+'"/><g clip-path="url(#clipLand)">'+c+'</g><path class="coast" d="'+sol+'"/>'+(fc?'<path class="coast f" d="'+fc+'"/>':'')+x+lab+
+    '<g id="tipg" visibility="hidden" pointer-events="none"><line id="tipl" class="tipl"/><circle id="tipc" class="tipc" r="5"/><rect id="tipr" class="tipr" rx="7"/><text id="tip1" class="tipt"/><text id="tip2" class="tipt b"/><text id="tip3" class="tipt"/></g>';
+  geo={l:m.l,step:iw/(n-1),n,P,W,H,t:m.t,iT};
+}
+function showTip(i){
+  if(!geo||!$('#tipg'))return;const d=histData[i],[x,y]=geo.P[i],prev=i>0?histData[i-1]:null;
+  const l1=d.today?'Aujourd’hui ('+frD(today())+')':(d.f?'Prévu fin ':'Fin ')+mLabel(d.m),l2=eur(d.v),l3=prev?(d.today?'depuis fin '+MC[+prev.m.slice(5,7)-1]+' : ':'sur le mois : ')+sgn(d.v-prev.v):'';
+  $('#tip1').textContent=l1;$('#tip2').textContent=l2;$('#tip3').textContent=l3;
+  const w=Math.max($('#tip1').getComputedTextLength(),$('#tip2').getComputedTextLength(),$('#tip3').getComputedTextLength())+22,h=l3?72:52;
+  let bx=x+14;if(bx+w>geo.W-4)bx=x-14-w;if(bx<4)bx=4;let by=Math.min(Math.max(4,y-h-12),geo.H-h-4);
+  const set=(id,a)=>{const e=$('#'+id);for(const k in a)e.setAttribute(k,a[k])};
+  set('tipl',{x1:x,x2:x,y1:geo.t-6,y2:geo.H-26});set('tipc',{cx:x,cy:y});set('tipr',{x:bx,y:by,width:w,height:h});
+  set('tip1',{x:bx+11,y:by+20});set('tip2',{x:bx+11,y:by+41});set('tip3',{x:bx+11,y:by+61});
+  $('#tipg').setAttribute('visibility','visible');
+}
+{const sh=$('#s-hist');const mv=e=>{if(!geo)return;const r=sh.getBoundingClientRect();let i=Math.round((e.clientX-r.left-geo.l)/geo.step);showTip(Math.max(0,Math.min(geo.n-1,i)))};sh.addEventListener('pointermove',mv);sh.addEventListener('pointerdown',mv);sh.addEventListener('pointerleave',()=>{const g=$('#tipg');if(g)g.setAttribute('visibility','hidden')})}
+const roHist=new ResizeObserver(()=>drawHist());roHist.observe($('#f-hist'));
+
+function rOps(){
+  if(F.acc&&!S.accounts.some(a=>a.id===F.acc))F.acc='';if(F.cat&&!CM[F.cat])F.cat='';
+  const months=[...new Set(S.ops.map(o=>ym(o.date)))].sort().reverse();
+  $('#o-acc').innerHTML='<option value="">Tous les comptes</option>'+accOpts(F.acc);
+  $('#o-cat').innerHTML='<option value="">Toutes les catégories</option>'+catOptsAll(F.cat);
+  $('#o-m').innerHTML='<option value="">Tous les mois</option>'+months.map(m=>'<option value="'+m+'"'+(m===F.m?' selected':'')+'>'+mLabel(m)+'</option>').join('');
+  $('#o-acc').value=F.acc;$('#o-cat').value=F.cat;$('#o-m').value=F.m;if($('#o-q').value!==F.q)$('#o-q').value=F.q;
+  rOpsList();
+}
+function rOpsList(){
+  if(!S)return;const q=nl(F.q.trim());
+  const L=S.ops.filter(o=>(!F.acc||o.acc===F.acc)&&(!F.cat||o.cat===F.cat)&&(!F.m||ym(o.date)===F.m)&&(!q||nl(o.label+' '+(o.note||'')+' '+catName(o.cat)).includes(q)||fin(Math.abs(o.amount)).includes(F.q.trim()))).sort(byDateDesc);
+  let inn=0,out=0;L.forEach(o=>{if(o.amount>=0)inn+=o.amount;else out-=o.amount});
+  $('#o-tot').innerHTML='<span><b>'+L.length+'</b> opération'+(L.length>1?'s':'')+'</span><span>Entrées <b class="pos">'+sgn(inn)+'</b></span><span>Sorties <b class="neg">'+sgn(-out)+'</b></span><span>Différence <b class="'+cls(inn-out)+'">'+sgn(inn-out)+'</b></span>'+(F.acc||F.cat||F.m||F.q?'<button class="lnk" type="button" data-act="filter" data-id="">Effacer les filtres</button>':'');
+  $('#o-list').innerHTML=L.length?opRows(L.slice(0,F.n),true)+(L.length>F.n?'<button class="btn ghost more" type="button" data-act="ops-more">Afficher plus ('+(L.length-F.n)+' restantes)</button>':''):empty(S.ops.length?'Aucune opération ne correspond à ces filtres.':'Aucune opération pour l’instant. Ajoutez-en une ou importez un relevé.');
+}
+function rRec(){
+  const R=recMonthly(),t=today();
+  $('#rc-sum').innerHTML=kpi('Revenus réguliers',eur(R.inc),'par mois')+kpi('Charges fixes',eur(R.fix),R.cred?'dont crédits '+eur(R.cred):'par mois')+kpi('Reste après charges fixes','<span class="'+cls(R.inc-R.fix)+'">'+sgn(R.inc-R.fix)+'</span>','avant courses, essence, sorties…')+kpi('Épargne programmée',eur(R.sav),'par mois vers vos livrets');
+  const groups=[['Revenus',r=>r.type==='rev'],['Charges fixes',r=>r.type==='dep'&&!r.credit],['Crédits',r=>r.type==='dep'&&r.credit],['Virements et épargne',r=>r.type==='vir']];
+  const row=r=>{const hz=lastDay(addM(ym(t),13*r.every)),L=occs(r,nextFrom(r),hz),nx=L.find(([,d])=>d>t)||L[0],over=r.end&&!nx;
+    let prog='';if(r.credit&&r.end){const tot=occs(r,r.start,'9999-12-31').length,paid=r.done?occs(r,r.start,occDate(r,r.done)).length:0,rest=Math.max(0,tot-paid);prog='<div class="prog"><div class="bt"><i class="b" style="width:'+(tot?paid/tot*100:0).toFixed(1)+'%"></i></div><small>'+paid+' échéance'+(paid>1?'s':'')+' payée'+(paid>1?'s':'')+' sur '+tot+' · reste '+rest+' × '+eur(r.amount)+' = <b>'+eur(rest*r.amount)+'</b> à rembourser</small></div>'}
+    const v=r.type==='rev'?r.amount:-r.amount;
+    return '<div class="rrow'+(r.active&&!over?'':' off')+'"><div><span class="nm">'+esc(r.label||catName(r.cat))+'</span><small>'+esc(recDesc(r))+' · '+esc(r.type==='vir'?accName(r.acc)+' → '+accName(r.to):accName(r.acc)+' · '+catName(r.cat))+'</small><small>'+(!r.active?'En pause':over?'Terminée':'Prochaine : '+frD(nx[1]))+'</small></div><span class="num '+(r.type==='vir'?'':cls(v))+'">'+(r.type==='vir'?eur(r.amount):sgn(v))+'</span><span class="act"><button class="ib" type="button" data-act="rec-edit" data-id="'+esc(r.id)+'" aria-label="Modifier" title="Modifier">'+ICON_E+'</button><button class="ib" type="button" data-act="rec-del" data-id="'+esc(r.id)+'" aria-label="Supprimer" title="Supprimer">'+ICON_D+'</button></span>'+prog+'</div>'};
+  $('#rc-list').innerHTML=S.recs.length?groups.map(([g,f])=>{const L=S.recs.filter(f);return L.length?'<h2 class="gh">'+g+'</h2>'+L.map(row).join(''):''}).join(''):empty('Aucune opération récurrente. Ajoutez votre salaire, votre loyer, vos abonnements et vos crédits avec le bouton « + Nouvelle opération récurrente ». Astuce : en créant une opération, cochez « Répéter automatiquement ».');
+  $('#rc-up').innerHTML=upRows(upcoming(t,addDays(t,60)),14);
+}
+function rBudget(){
+  const t=today(),ms=monthStats(BM),deps=S.cats.filter(c=>c.kind==='dep');
+  $('#bm-label').textContent=mLabel(BM);
+  const bud=deps.reduce((s,c)=>s+(+c.budget||0),0),spent=deps.reduce((s,c)=>s+Math.max(0,ms.byCat[c.id]||0),0);
+  const isCur=BM===ym(t),dim=+lastDay(BM).slice(8),dleft=isCur?dim-(+t.slice(8))+1:0;
+  const pIn=bud?Math.min(spent,bud)/Math.max(bud,spent)*100:0,pOver=bud&&spent>bud?(spent-bud)/spent*100:0;
+  $('#b-sum').innerHTML='<div class="ph" style="margin:0"><div><span class="hint" style="margin:0">Dépensé en '+MOIS[+BM.slice(5,7)-1]+'</span><p class="big md" style="margin:4px 0 0">'+eur(spent)+'</p></div><div style="text-align:right"><span class="hint" style="margin:0">Budget prévu</span><p class="num" style="font-size:24px;margin:4px 0 0">'+eur(bud)+'</p></div></div>'+
+   (bud?'<div class="meter" role="img" aria-label="'+Math.round(spent/bud*100)+' % du budget utilisé"><i style="width:'+pIn.toFixed(1)+'%;background:var(--pos)"></i><i style="width:'+pOver.toFixed(1)+'%;background:var(--neg)"></i></div><p style="margin:0">'+(spent<=bud?'Il reste <b class="pos">'+eur(bud-spent)+'</b>'+(isCur&&dleft>0?' pour '+dleft+' jour'+(dleft>1?'s':'')+', soit environ <b>'+eur((bud-spent)/dleft)+'</b> par jour.':'.'):'Budget dépassé de <b class="neg">'+eur(spent-bud)+'</b>.')+' Revenus du mois : <b class="pos">'+eur(ms.rev)+'</b>.</p>':'<p class="hint">Aucun budget défini. Indiquez un montant pour chaque catégorie ci-dessous.</p>');
+  $('#b-plan').innerHTML=planHTML();
+  $('#b-cats').innerHTML=deps.length?deps.map(c=>{const sp=Math.max(0,ms.byCat[c.id]||0),bu=+c.budget||0,over=bu&&sp>bu,w=bu?Math.min(100,sp/bu*100):(sp?100:0);
+    return '<div class="brow"><button class="nm" type="button" data-act="cat-edit" data-id="'+esc(c.id)+'">'+esc(c.name)+'</button><span class="bt"><i class="'+(over?'':bu?'p':'b')+'" style="width:'+w.toFixed(1)+'%"></i></span><button class="bv '+(over?'neg':'')+'" type="button" data-act="filter" data-id="cat:'+esc(c.id)+'|m:'+BM+'" title="Voir les opérations">'+eur(sp)+'<small>'+(bu?(over?'dépassé de '+eur0(sp-bu):'reste '+eur0(bu-sp)):'pas de budget')+'</small></button><input inputmode="decimal" data-bud="'+esc(c.id)+'" value="'+(bu?fin(bu):'')+'" placeholder="0" aria-label="Budget mensuel '+esc(c.name)+'"></div>'}).join(''):empty('Aucune catégorie de dépenses.');
+  const months=[];for(let k=-5;k<=0;k++)months.push(addM(BM,k));const st=months.map(m=>({m,...monthStats(m)}));const mx=Math.max(1,...st.map(x=>Math.max(x.rev,x.dep)));
+  $('#b-6m').innerHTML='<div class="bars">'+st.map(x=>'<div><button class="mhead" type="button" data-act="filter" data-id="m:'+x.m+'" title="Voir les opérations du mois"><b>'+mLabel(x.m)+'</b><span class="num '+cls(x.rev-x.dep)+'">'+sgn(x.rev-x.dep)+'</span></button><div class="bar"><span class="bl hint" style="margin:0">Revenus</span><span class="bt"><i class="p" style="width:'+(x.rev/mx*100).toFixed(1)+'%"></i></span><span class="bv">'+eur0(x.rev)+'</span></div><div class="bar"><span class="bl hint" style="margin:0">Dépenses</span><span class="bt"><i style="width:'+(x.dep/mx*100).toFixed(1)+'%"></i></span><span class="bv">'+eur0(x.dep)+'</span></div></div>').join('')+'</div>';
+  $('#b-rev').innerHTML=S.cats.filter(c=>c.kind==='rev').map(c=>'<button class="row" type="button" data-act="cat-edit" data-id="'+esc(c.id)+'"><span>'+esc(c.name)+'</span><span class="num pos">'+eur(S.ops.filter(o=>o.cat===c.id&&ym(o.date)===BM).reduce((s,o)=>s+o.amount,0))+'</span></button>').join('');
+}
+
+/* ================= import CSV ================= */
+function impGuess(){
+  const h=imp.header.map(nl),cols=imp.header.length,body=imp.rows.slice(0,30);
+  const find=re=>h.findIndex(x=>re.test(x)&&!/DATE/.test(x));
+  let date=h.findIndex(x=>/DATE/.test(x)&&/OPER/.test(x));if(date<0)date=h.findIndex(x=>/DATE/.test(x));
+  let label=find(/LIBELL|DESCRI|INTITUL|DETAIL|LABEL|MOTIF|NATURE|OPERATION/);
+  const amt=find(/MONTANT|AMOUNT|SOMME|VALEUR EN/),deb=find(/DEBIT/),cre=find(/CREDIT/);
+  const score=(i,f)=>body.filter(r=>f(r[i])).length;
+  if(date<0){let b=-1;for(let i=0;i<cols;i++){const s=score(i,parseDate);if(s>b){b=s;date=i}}}
+  if(label<0){let b=-1;for(let i=0;i<cols;i++){if(i===date)continue;const s=body.reduce((t,r)=>t+(isNaN(parseAmount(r[i]))?String(r[i]||'').length:0),0);if(s>b){b=s;label=i}}}
+  let a=amt;if(a<0&&deb<0){let b=-1;for(let i=0;i<cols;i++){if(i===date||i===label)continue;const s=score(i,v=>!isNaN(parseAmount(v)));if(s>b){b=s;a=i}}}
+  imp.map={date,label,amt:Math.max(a,0),deb:Math.max(deb,0),cre:Math.max(cre,0),mode:(amt<0&&deb>=0&&cre>=0)?'two':'one',inv:false};
+}
+async function loadCSV(file){
+  if(!file)return;if(file.size>15e6){toast('Fichier trop gros (plus de 15 Mo).');return}
+  const buf=await file.arrayBuffer();let t;try{t=new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){t=new TextDecoder('windows-1252').decode(buf)}
+  t=t.replace(/^﻿/,'');const sep=detectSep(t),rows=parseCSV(t,sep);
+  if(rows.length<1){toast('Ce fichier ne contient aucune ligne lisible.');return}
+  const cnt=rows.slice(0,40).map(r=>r.filter(c=>c!=='').length),mx=Math.max(...cnt);
+  let hi=-1;for(let i=0;i<Math.min(rows.length,40);i++){if(cnt[i]>=Math.max(2,mx-1)&&rows[i].some(c=>/date/i.test(c))&&!rows[i].some(c=>parseDate(c))){hi=i;break}}
+  let header,data;
+  if(hi>=0){header=rows[hi].map((c,i)=>c||'Colonne '+(i+1));data=rows.slice(hi+1)}
+  else{const first=rows.findIndex(r=>r.some(c=>parseDate(c)));data=rows.slice(Math.max(0,first));header=Array.from({length:mx},(_,i)=>'Colonne '+(i+1))}
+  const w=Math.max(header.length,...data.slice(0,50).map(r=>r.length));while(header.length<w)header.push('Colonne '+(header.length+1));
+  imp={name:file.name,header,rows:data,acc:S.accounts[0]?S.accounts[0].id:''};impGuess();rImport();
+}
+function impCompute(){
+  const M=imp.map,acc=imp.acc,keys=new Set(S.ops.filter(o=>o.acc===acc).map(o=>o.date+'|'+r2(o.amount).toFixed(2)+'|'+nl(o.label).replace(/\s+/g,' ').trim()));
+  const gen=S.ops.filter(o=>o.acc===acc&&o.rec),used=new Set();const ok=[],dup=[],recDup=[];let bad=0;
+  imp.rows.forEach(r=>{const date=parseDate(r[M.date]);let amount;
+    if(M.mode==='two'){const d=parseAmount(r[M.deb]),c=parseAmount(r[M.cre]);amount=!isNaN(d)&&d!==0?-Math.abs(d):(!isNaN(c)?Math.abs(c):NaN)}else amount=parseAmount(r[M.amt]);
+    if(M.inv)amount=-amount;const label=String(r[M.label]||'').replace(/\s+/g,' ').trim();
+    if(!date||!isFinite(amount)||amount===0){bad++;return}
+    const o={date,label:label||'Opération importée',amount:r2(amount)};
+    if(keys.has(o.date+'|'+o.amount.toFixed(2)+'|'+nl(o.label))){dup.push(o);return}
+    const g=gen.find(x=>!used.has(x.id)&&Math.abs(x.amount-o.amount)<0.005&&Math.abs((Date.parse(x.date)-Date.parse(o.date))/864e5)<=6);
+    if(g){used.add(g.id);recDup.push(o);return}ok.push(o)});
+  return{ok,dup,recDup,bad};
+}
+function rImport(){
+  const box=$('#imp');
+  if(!S.accounts.length){box.innerHTML='<h1>Importer un relevé bancaire</h1><p>Créez d’abord un compte dans <a href="#reglages">Réglages</a>.</p>';return}
+  if(!imp){box.innerHTML='<h1 style="margin-bottom:20px">Importer un relevé bancaire</h1><div class="grid2"><div class="panel"><h2 style="margin-bottom:12px">Comment faire</h2><ol class="steps"><li><b>Sur le site de votre banque</b>, ouvrez l’historique des opérations du compte.</li><li>Cherchez <b>Télécharger</b> ou <b>Exporter</b>, choisissez la période et le format <b>CSV</b> (parfois appelé « tableur » ou « Excel CSV »).</li><li>Choisissez le fichier ici. Il est lu sur cet appareil uniquement, rien n’est envoyé.</li><li>Vérifiez l’aperçu : les opérations déjà présentes, y compris celles créées par vos récurrentes, sont ignorées.</li></ol></div><div class="panel drop" id="drop"><h2>Choisir le fichier</h2><label class="btn" for="f-csv">Choisir le fichier CSV</label><input type="file" id="f-csv" accept=".csv,.txt,text/csv" class="vh"><p class="hint">Vous pouvez aussi glisser le fichier dans ce cadre. Formats acceptés : CSV avec ; ou , ou tabulation, dates JJ/MM/AAAA ou AAAA-MM-JJ.</p></div></div>';return}
+  if(!S.accounts.some(a=>a.id===imp.acc))imp.acc=S.accounts[0].id;
+  const M=imp.map,co=sel=>imp.header.map((h,i)=>'<option value="'+i+'"'+(i===sel?' selected':'')+'>'+esc(h)+'</option>').join('');
+  box.innerHTML='<div class="ph"><h1>Vérifier l’import</h1><button class="btn ghost" type="button" data-act="imp-cancel">Changer de fichier</button></div><div class="panel" style="margin-top:16px"><p class="hint" style="margin:0 0 14px">Fichier : <b>'+esc(imp.name)+'</b> · '+imp.rows.length+' lignes lues. Si les colonnes ne sont pas les bonnes, corrigez-les ci-dessous.</p>'+
+   '<div class="map"><div class="frow"><label for="m-acc">Importer dans le compte</label><select id="m-acc">'+accOpts(imp.acc)+'</select></div><div class="frow"><label for="m-date">Colonne de la date</label><select id="m-date">'+co(M.date)+'</select></div><div class="frow"><label for="m-label">Colonne du libellé</label><select id="m-label">'+co(M.label)+'</select></div>'+
+   '<div class="frow"><label for="m-mode">Le montant est…</label><select id="m-mode"><option value="one"'+(M.mode==='one'?' selected':'')+'>dans une seule colonne (+ et −)</option><option value="two"'+(M.mode==='two'?' selected':'')+'>séparé en Débit et Crédit</option></select></div>'+
+   '<div class="frow"'+(M.mode==='one'?'':' hidden')+'><label for="m-amt">Colonne du montant</label><select id="m-amt">'+co(M.amt)+'</select></div><div class="frow"'+(M.mode==='two'?'':' hidden')+'><label for="m-deb">Colonne Débit (sorties)</label><select id="m-deb">'+co(M.deb)+'</select></div><div class="frow"'+(M.mode==='two'?'':' hidden')+'><label for="m-cre">Colonne Crédit (entrées)</label><select id="m-cre">'+co(M.cre)+'</select></div>'+
+   '<label class="chk"><input type="checkbox" id="m-inv"'+(M.inv?' checked':'')+'> Inverser les signes (à cocher si vos dépenses apparaissent en bleu ci-dessous)</label></div><div id="imp-prev"></div></div>';
+  rImpPrev();
+}
+function rImpPrev(){
+  const R=impCompute(),L=R.ok.slice(0,12),pl=(n,w)=>n+' '+w+(n>1?'s':'');
+  $('#imp-prev').innerHTML='<p style="margin:0 0 10px"><b>'+pl(R.ok.length,'opération')+'</b> à importer'+(R.dup.length?' · '+R.dup.length+' déjà présente'+(R.dup.length>1?'s':''):'')+(R.recDup.length?' · '+R.recDup.length+' déjà créée'+(R.recDup.length>1?'s':'')+' par vos récurrentes':'')+(R.bad?' · '+pl(R.bad,'ligne')+' sans date ou montant':'')+(R.dup.length||R.recDup.length||R.bad?' (ignorées)':'')+'</p>'+
+   (L.length?'<div class="scroll"><table class="tbl stack"><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie devinée</th><th class="r">Montant</th></tr></thead><tbody>'+L.map(o=>'<tr><td class="nw">'+frD(o.date)+'</td><td>'+esc(o.label)+'</td><td><span class="chip">'+esc(catName(guessCat(o.label,o.amount)))+'</span></td><td class="r num '+cls(o.amount)+'">'+sgn(o.amount)+'</td></tr>').join('')+'</tbody></table></div>'+(R.ok.length>12?'<p class="hint">… et '+(R.ok.length-12)+' autres.</p>':''):'<p class="empty">Rien à importer avec ces réglages. Vérifiez les colonnes choisies.</p>')+
+   '<button class="btn" type="button" data-act="imp-go" style="margin-top:14px"'+(R.ok.length?'':' disabled')+'>Importer '+pl(R.ok.length,'opération')+'</button>';
+}
+
+/* ================= réglages ================= */
+function rReg(){
+  const b=balances(today());
+  $('#sec-kv').innerHTML='<dt>Identifiant</dt><dd>'+esc(USER)+'</dd><dt>Second code</dt><dd>appli d’authentification, change toutes les heures</dd><dt>Dernier enregistrement</dt><dd>'+esc(fmtAt(V.saved))+'</dd>';
+  $('#r-autolock').value=String(S.prefs.autolock||5);
+  $('#last-export').textContent=S.prefs.lastExport?'Dernier fichier chiffré téléchargé le '+fmtAt(S.prefs.lastExport)+'.':'Aucun fichier chiffré téléchargé pour l’instant : pensez-y, c’est aussi votre sauvegarde.';
+  $('#r-accs').innerHTML=S.accounts.length?S.accounts.map(a=>'<button class="row" type="button" data-act="acc-edit" data-id="'+esc(a.id)+'"><span><b>'+esc(a.name)+'</b><small>'+TYPES[a.type]+' · solde de départ '+eur(a.initial)+'</small></span><span class="num '+(b[a.id]<0?'neg':'')+'">'+eur(b[a.id])+'</span></button>').join(''):empty('Aucun compte.');
+  $('#r-cat').innerHTML=catOptsAll('');
+  $('#r-rules').innerHTML=S.rules.length?S.rules.map((r,i)=>'<span class="rule"><b>'+esc(r.kw)+'</b> → '+esc(catName(r.cat))+'<button class="ib" type="button" data-act="rule-del" data-id="'+i+'" aria-label="Supprimer la règle '+esc(r.kw)+'" title="Supprimer">×</button></span>').join(''):empty('Aucune règle.');
+  $('#inst').hidden=!deferredInstall;
+  $('#ver').textContent='Version '+APPV+' · fonctionne aussi sans internet.';
+}
+
+/* ================= formulaires ================= */
+function repFields(r){
+  const mode=r&&r.end?'date':'none';
+  return '<div class="two"><div class="frow"><label for="f-every">Fréquence</label><select id="f-every">'+[[1,'Tous les mois'],[3,'Tous les 3 mois'],[6,'Tous les 6 mois'],[12,'Tous les ans']].map(([v,l])=>'<option value="'+v+'"'+((r&&r.every||1)===v?' selected':'')+'>'+l+'</option>').join('')+'</select></div>'+
+    '<div class="frow"><label for="f-endm">Jusqu’à quand ?</label><select id="f-endm"><option value="none"'+(mode==='none'?' selected':'')+'>Sans date de fin</option><option value="count">Un nombre de fois</option><option value="date"'+(mode==='date'?' selected':'')+'>Jusqu’à une date</option></select></div></div>'+
+    '<div class="frow" id="r-endn" hidden><label for="f-endn">Nombre d’échéances (en comptant la première)</label><input id="f-endn" inputmode="numeric" placeholder="ex. 48"></div>'+
+    '<div class="frow" id="r-endd"'+(mode==='date'?'':' hidden')+'><label for="f-endd">Date de la dernière échéance</label><input id="f-endd" type="date" value="'+(r&&r.end?esc(occDate(r,r.end)):'')+'"></div>'+
+    '<label class="chk" id="r-credit"'+(r&&r.type&&r.type!=='dep'?' hidden':'')+'><input type="checkbox" id="f-credit"'+(r&&r.credit?' checked':'')+'> C’est le remboursement d’un crédit (prêt auto, prêt perso, crédit immobilier…)</label>';
+}
+function readRep(startM,type){
+  const every=+val('f-every')||1,mode=val('f-endm');let end='';
+  if(mode==='count'){const n=parseInt(val('f-endn'),10);if(!(n>=1&&n<=600))return 'Indiquez le nombre d’échéances (ex. 48).';end=addM(startM,(n-1)*every)}
+  else if(mode==='date'){const d=val('f-endd');if(!okd(d))return 'Choisissez la date de la dernière échéance.';end=ym(d);if(end<startM)return 'La dernière échéance doit être après la première.'}
+  return{every,end,credit:type==='dep'&&checked('f-credit')};
+}
+const typeSeg=t=>'<div class="seg" role="radiogroup" aria-label="Type d’opération">'+[['dep','Dépense'],['rev','Revenu'],['vir','Virement entre mes comptes']].map(([k,l])=>'<label><input type="radio" name="f-type" value="'+k+'"'+(k===t?' checked':'')+'><span>'+l+'</span></label>').join('')+'</div>';
+function baseFields(t,f,dateLabel){
+  return '<div class="two"><div class="frow"><label for="f-amt">Montant (€)</label><input id="f-amt" inputmode="decimal" autocomplete="off" placeholder="ex. 45,90" value="'+esc(f.amt)+'"></div><div class="frow"><label for="f-date">'+dateLabel+'</label><input id="f-date" type="date" value="'+esc(f.date)+'"></div></div>'+
+    '<div class="frow"><label for="f-label">Libellé</label><input id="f-label" maxlength="120" placeholder="ex. Courses Carrefour" value="'+esc(f.label)+'"></div>'+
+    '<div class="frow" id="r-fcat"'+(t==='vir'?' hidden':'')+'><label for="f-cat">Catégorie</label><select id="f-cat">'+catOpts(t==='vir'?'dep':t,f.cat)+'</select></div>'+
+    '<div class="two"><div class="frow"><label for="f-acc" id="l-acc">'+(t==='vir'?'Depuis le compte':'Compte')+'</label><select id="f-acc">'+accOpts(f.acc)+'</select></div><div class="frow" id="r-acc2"'+(t==='vir'?'':' hidden')+'><label for="f-acc2">Vers le compte</label><select id="f-acc2">'+accOpts(f.to)+'</select></div></div>';
+}
+function readBase(){
+  const t=(document.querySelector('[name=f-type]:checked')||{}).value||'dep',amt=parseAmount(val('f-amt')),date=val('f-date'),label=val('f-label').trim(),acc=val('f-acc'),to=val('f-acc2'),cat=val('f-cat');
+  if(!(amt>0))return 'Indiquez un montant supérieur à 0 (ex. 45,90).';if(!okd(date))return 'Choisissez une date.';if(t==='vir'&&to===acc)return 'Choisissez deux comptes différents pour un virement.';
+  return{t,amt:r2(amt),date,label,acc,to,cat};
+}
+function needAcc(){if(S.accounts.length)return true;toast('Créez d’abord un compte (onglet Réglages).');location.hash='#reglages';return false}
+function removeOp(id){const o=S.ops.find(x=>x.id===id);if(!o)return;S.ops=S.ops.filter(x=>x.id!==id&&!(o.link&&x.link===o.link))}
+function opForm(id){
+  if(!needAcc())return;
+  let o=id?S.ops.find(x=>x.id===id):null,t='dep',f={amt:'',date:today(),label:'',cat:'courses',acc:S.accounts[0].id,to:(S.accounts[1]||S.accounts[0]).id,note:''};
+  if(o){const p=o.link?S.ops.find(x=>x.link===o.link&&x.id!==o.id):null;
+    if(p){const from=o.amount<0?o:p,to=o.amount<0?p:o;t='vir';f={amt:fin(Math.abs(o.amount)),date:o.date,label:from.label,cat:'virement',acc:from.acc,to:to.acc,note:from.note||''}}
+    else{t=o.amount<0?'dep':'rev';f={amt:fin(Math.abs(o.amount)),date:o.date,label:o.label,cat:o.cat,acc:o.acc,to:f.to,note:o.note||''}}}
+  const rec=o&&o.rec?S.recs.find(r=>r.id===o.rec):null;
+  openModal(o?'Modifier l’opération':'Nouvelle opération',
+    (rec?'<div class="callout" style="margin:0">Cette opération vient de la récurrente « '+esc(rec.label||catName(rec.cat))+' ». Les changements ici ne concernent que cette fois-ci. <button class="lnk" type="button" data-act="rec-edit" data-id="'+esc(rec.id)+'">Modifier toutes les prochaines</button></div>':'')+
+    typeSeg(t)+baseFields(t,f,'Date')+'<div class="frow"><label for="f-note">Note (facultatif)</label><input id="f-note" maxlength="200" value="'+esc(f.note)+'"></div>'+
+    (o?'':'<label class="chk"><input type="checkbox" id="f-rep"> Répéter automatiquement (salaire, loyer, abonnement, crédit…)</label><div class="repbox" id="r-rep" hidden>'+repFields(null)+'</div>'),
+  ()=>{
+    const B=readBase();if(typeof B==='string')return B;const note=val('f-note').trim(),rep=!o&&checked('f-rep');let R=null;
+    if(rep){R=readRep(ym(B.date),B.t);if(typeof R==='string')return R}
+    commit(rep?'Opération récurrente créée':(o?'Opération modifiée':'Opération ajoutée'),()=>{
+      if(rep){const r={id:uid(),label:B.label||(B.t==='vir'?'':catName(B.cat)),amount:B.amt,type:B.t,cat:B.t==='vir'?'virement':B.cat,acc:B.acc,to:B.t==='vir'?B.to:'',day:+B.date.slice(8),every:R.every,start:ym(B.date),end:R.end,credit:R.credit,done:'',active:true};S.recs.push(r);runRecurring();if(note){const g=S.ops.find(x=>x.id==='r-'+r.id+'-'+r.start||x.id==='r-'+r.id+'-'+r.start+'-a');if(g)g.note=note}return}
+      if(o)removeOp(o.id);
+      if(B.t==='vir'){const link=uid(),a={id:uid(),date:B.date,label:B.label||'Virement vers '+accName(B.to),amount:-B.amt,acc:B.acc,cat:'virement',link},b2={id:uid(),date:B.date,label:B.label||'Virement depuis '+accName(B.acc),amount:B.amt,acc:B.to,cat:'virement',link};if(o&&o.rec){a.rec=o.rec;b2.rec=o.rec}if(note)a.note=note;S.ops.push(a,b2)}
+      else{const x={id:o&&!o.link?o.id:uid(),date:B.date,label:B.label||catName(B.cat),amount:B.t==='dep'?-B.amt:B.amt,acc:B.acc,cat:B.cat};if(o&&o.rec&&!o.link)x.rec=o.rec;if(note)x.note=note;S.ops.push(x)}
+    });
+  });
+}
+function recForm(id){
+  if(!needAcc())return;closeModal();
+  const r=id?S.recs.find(x=>x.id===id):null,t=r?r.type:'dep';
+  const f=r?{amt:fin(r.amount),date:occDate(r,r.start),label:r.label,cat:r.cat,acc:r.acc,to:r.to||(S.accounts[1]||S.accounts[0]).id}:{amt:'',date:today(),label:'',cat:'logement',acc:S.accounts[0].id,to:(S.accounts[1]||S.accounts[0]).id};
+  openModal(r?'Modifier l’opération récurrente':'Nouvelle opération récurrente',
+    typeSeg(t)+baseFields(t,f,'Première échéance')+'<div class="repbox">'+repFields(r||{type:t})+'</div>'+
+    (r?'<label class="chk"><input type="checkbox" id="f-active"'+(r.active?' checked':'')+'> Active (décochez pour la mettre en pause)</label><p class="hint" style="margin:0">Les changements s’appliquent aux prochaines échéances ; les opérations déjà passées ne bougent pas.</p>':'<label class="chk" id="r-back" hidden><input type="checkbox" id="f-back"> Créer aussi les opérations des échéances déjà passées</label><p class="hint" id="h-back" style="margin:0" hidden>Laissez décoché si ces opérations sont déjà dans votre historique (saisies ou importées).</p>'),
+  ()=>{
+    const B=readBase();if(typeof B==='string')return B;const start=ym(B.date),R=readRep(start,B.t);if(typeof R==='string')return R;
+    commit(r?'Opération récurrente modifiée':'Opération récurrente créée',()=>{
+      const x={id:r?r.id:uid(),label:B.label||(B.t==='vir'?'':catName(B.cat)),amount:B.amt,type:B.t,cat:B.t==='vir'?'virement':B.cat,acc:B.acc,to:B.t==='vir'?B.to:'',day:+B.date.slice(8),every:R.every,start,end:R.end,credit:R.credit,done:r?r.done:'',active:r?checked('f-active'):true};
+      if(!r&&B.date<today()&&!checked('f-back')){const L=occs(x,x.start,today());if(L.length)x.done=L[L.length-1][0]}
+      if(r)S.recs[S.recs.findIndex(y=>y.id===r.id)]=x;else S.recs.push(x);
+      runRecurring();
+    });
+  });
+  updBack();
+}
+function updBack(){const rb=$('#r-back');if(!rb)return;const past=val('f-date')&&val('f-date')<today();rb.hidden=!past;$('#h-back').hidden=!past}
+function accForm(id){
+  const a=id?S.accounts.find(x=>x.id===id):null,n=a?S.ops.filter(o=>o.acc===a.id).length:0;
+  openModal(a?'Modifier le compte':'Nouveau compte',
+    '<div class="frow"><label for="f-an">Nom du compte</label><input id="f-an" maxlength="60" placeholder="ex. Compte courant Crédit Agricole" value="'+(a?esc(a.name):'')+'"></div>'+
+    '<div class="frow"><label for="f-at">Type</label><select id="f-at">'+Object.entries(TYPES).map(([k,l])=>'<option value="'+k+'"'+(a&&a.type===k?' selected':'')+'>'+l+'</option>').join('')+'</select></div>'+
+    '<div class="frow"><label for="f-ai">Solde de départ (€)</label><input id="f-ai" inputmode="decimal" placeholder="ex. 1250,00 (mettre - devant si à découvert)" value="'+(a?fin(a.initial):'')+'"><p class="hint" style="margin:0">L’argent présent sur ce compte au moment où vous commencez à le suivre, avant la première opération enregistrée ici.</p></div>'+
+    (a?'<button type="button" class="btn sm ghost danger" data-act="acc-del" data-id="'+esc(a.id)+'" style="justify-self:start">Supprimer ce compte'+(n?' et ses '+n+' opérations':'')+'</button>':''),
+  ()=>{const name=val('f-an').trim(),type=val('f-at'),ini=val('f-ai').trim()===''?0:parseAmount(val('f-ai'));
+    if(!name)return 'Donnez un nom au compte.';if(!isFinite(ini))return 'Le solde de départ doit être un nombre (ex. 1250,00).';
+    commit(a?'Compte modifié':'Compte ajouté',()=>{if(a)Object.assign(S.accounts.find(x=>x.id===a.id),{name,type,initial:r2(ini)});else S.accounts.push({id:uid(),name,type,initial:r2(ini)})})});
+}
+function catForm(id){
+  const c=id?S.cats.find(x=>x.id===id):null,prot=c&&PROTECT.includes(c.id);
+  openModal(c?'Modifier la catégorie':'Nouvelle catégorie',
+    '<div class="frow"><label for="f-cn">Nom</label><input id="f-cn" maxlength="40" value="'+(c?esc(c.name):'')+'" placeholder="ex. Animaux"></div>'+
+    '<div class="frow"><label for="f-ck">Type</label><select id="f-ck"'+(prot?' disabled':'')+'><option value="dep"'+(c&&c.kind==='dep'?' selected':'')+'>Dépense</option><option value="rev"'+(c&&c.kind==='rev'?' selected':'')+'>Revenu</option>'+(c&&c.kind==='int'?'<option value="int" selected>Mouvement interne</option>':'')+'</select></div>'+
+    '<div class="frow"><label for="f-cb">Budget mensuel (€, dépenses seulement)</label><input id="f-cb" inputmode="decimal" placeholder="0" value="'+(c&&c.budget?fin(c.budget):'')+'"></div>'+
+    (c&&!prot?'<button type="button" class="btn sm ghost danger" data-act="cat-del" data-id="'+esc(c.id)+'" style="justify-self:start">Supprimer cette catégorie</button>':''),
+  ()=>{const name=val('f-cn').trim(),kind=prot?c.kind:val('f-ck'),bu=val('f-cb').trim()===''?0:parseAmount(val('f-cb'));
+    if(!name)return 'Donnez un nom à la catégorie.';if(!(bu>=0))return 'Le budget doit être un nombre positif.';
+    commit(c?'Catégorie modifiée':'Catégorie ajoutée',()=>{if(c)Object.assign(S.cats.find(x=>x.id===c.id),{name,kind,budget:kind==='dep'?r2(bu):0});else S.cats.push({id:'c'+uid(),name,kind,budget:kind==='dep'?r2(bu):0})})});
+}
+/* ----- sécurité depuis les réglages ----- */
+function pwForm(){
+  openModal('Changer le mot de passe','<div class="frow"><label for="f-old">Mot de passe actuel</label><input id="f-old" type="password" autocomplete="current-password"></div><div class="frow"><label for="f-new">Nouveau mot de passe</label><input id="f-new" type="password" autocomplete="new-password"></div><div class="frow"><label for="f-new2">Confirmer le nouveau</label><input id="f-new2" type="password" autocomplete="new-password"></div><p class="hint" style="margin:0">Au moins 10 caractères. Sur vos autres appareils, l’ancien mot de passe restera valable jusqu’à ce que vous y importiez un nouveau fichier chiffré.</p>',
+  ()=>{const o=val('f-old'),n=val('f-new'),n2=val('f-new2');if(n.length<10)return 'Le nouveau mot de passe doit faire au moins 10 caractères.';if(pwScore(n,USER)<2)return 'Nouveau mot de passe trop facile à deviner.';if(n!==n2)return 'Les deux nouveaux mots de passe ne sont pas identiques.';
+    asyncOk(async()=>{let raw;try{raw=await unwrapDek(o,V.pw,aadFor(V.user))}catch(e){return 'Mot de passe actuel incorrect.'}V.pw=await wrapDek(n,PW_ITER,raw,aadFor(V.user));raw.fill(0);await saveVault();toast('Mot de passe changé.')});return 'busy'},'Changer');
+}
+let NS=null;
+function mfaForm(){
+  NS=rand(20);const b32=b32enc(NS);
+  openModal('Nouvelle appli de code','<p class="hint" style="margin:0">Scannez ce QR code avec Aegis (ou votre nouvelle appli), puis tapez le code affiché. L’ancien code ne marchera plus.</p><div class="qr">'+qrSvg(otpUri(b32,USER))+'</div><details><summary class="lnk" style="display:inline">Saisie manuelle</summary><div class="secret" style="margin-top:8px">'+esc(b32.match(/.{1,4}/g).join(' '))+'</div><p class="hint">TOTP · SHA1 · 6 chiffres · période 3600 secondes</p></details><div class="frow"><label for="f-code">Code affiché</label><input id="f-code" class="code" inputmode="numeric" maxlength="7" autocomplete="one-time-code"></div>',
+  ()=>{asyncOk(async()=>{if(!(await totpOk(NS,val('f-code'))))return 'Code incorrect.';V.mfa=await aesEnc(dataKey,NS,aadFor(V.user));NS.fill(0);NS=null;await saveVault();toast('Nouvelle appli de code enregistrée.')});return 'busy'},'Valider');
+}
+function rcForm(){
+  openModal('Nouveau code de secours','<p class="hint" style="margin:0">L’ancien code de secours ne marchera plus. Confirmez avec votre mot de passe.</p><div class="frow"><label for="f-old">Mot de passe</label><input id="f-old" type="password" autocomplete="current-password"></div>',
+  ()=>{asyncOk(async()=>{let raw;try{raw=await unwrapDek(val('f-old'),V.pw,aadFor(V.user))}catch(e){return 'Mot de passe incorrect.'}const rc=b32enc(rand(20));V.rc=await wrapDek(rc,RC_ITER,raw,aadFor(V.user));raw.fill(0);await saveVault();
+    setTimeout(()=>openModal('Votre nouveau code de secours','<div class="secret" style="font-size:18px">'+esc(fmtRc(rc))+'</div><div class="callout warn">Recopiez-le sur papier et rangez-le. Il remplace l’ancien.</div>',()=>{},'C’est noté'),50)});return 'busy'},'Générer');
+}
+function asyncOk(fn){const b=$('#mok');b.disabled=true;const old=b.textContent;b.textContent='Patientez…';fn().then(r=>{if(typeof r==='string'){$('#merr').textContent=r;b.disabled=false;b.textContent=old}else closeModal()}).catch(e=>{$('#merr').textContent='Erreur : '+(e&&e.message||e);b.disabled=false;b.textContent=old})}
+async function exportVault(){
+  await flush();S.prefs.lastExport=new Date().toISOString();await flush();
+  download('mes-comptes-chiffre-'+today()+'.json',JSON.stringify(V),'application/json');toast('Fichier chiffré téléchargé (dossier Téléchargements).');rReg();
+}
+async function importVaultIn(file){
+  let v;try{v=JSON.parse(await file.text());if(!validVault(v))throw 0}catch(e){toast('Ce fichier n’est pas un fichier chiffré de « Mes comptes ».');return}
+  let other=null;if(v.user===V.user){try{const d=await aesDec(dataKey,v.data,aadFor(v.user));other=norm(JSON.parse(td.decode(d)))}catch(e){other=null}}
+  openModal('Importer ce fichier chiffré ?','<p style="margin:0">Fichier enregistré le <b>'+esc(fmtAt(v.saved))+'</b> pour l’identifiant <b>'+esc(v.user)+'</b>.</p>'+
+    (other?'<div class="seg" role="radiogroup"><label><input type="radio" name="f-imode" value="replace" checked><span>Remplacer les données d’ici</span></label><label><input type="radio" name="f-imode" value="merge"><span>Ajouter ce qui manque</span></label></div><p class="hint" style="margin:0"><b>Remplacer</b> : cet appareil devient identique au fichier. <b>Ajouter ce qui manque</b> : garde tout ce qui est ici et ajoute les comptes, opérations et récurrentes du fichier qui n’y sont pas (les suppressions faites sur l’autre appareil ne sont pas reprises).</p>':'<p class="hint" style="margin:0">Les données de cet appareil seront <b>remplacées</b> par celles du fichier. Vous devrez ensuite vous connecter avec l’identifiant, le mot de passe et le code de l’appareil d’origine.</p>'),
+  ()=>{const m=other?(document.querySelector('[name=f-imode]:checked')||{}).value:'replace';
+    if(m==='merge'){commit('Données fusionnées',()=>{
+      const add=(k,key)=>{const have=new Set(S[k].map(key));other[k].forEach(x=>{if(!have.has(key(x)))S[k].push(x)})};
+      add('accounts',x=>x.id);add('cats',x=>x.id);add('ops',x=>x.id);add('recs',x=>x.id);add('rules',x=>x.kw+'|'+x.cat);
+      other.recs.forEach(r=>{const l=S.recs.find(x=>x.id===r.id);if(l&&r.done>l.done)l.done=r.done})});return}
+    Store.set('vault',v).then(()=>{V=v;lsSet('mc-lastuser',v.user);clearDom();gLogin('Fichier importé. Connectez-vous.')});
+  },'Importer');
+}
+function opsCSV(){const rows=[['Date','Libellé','Montant','Catégorie','Compte','Note']].concat([...S.ops].sort(byDateDesc).map(o=>[frD(o.date),o.label,r2(o.amount).toFixed(2).replace('.',','),catName(o.cat),accName(o.acc),o.note||'']));return '﻿'+rows.map(r=>r.map(c=>{c=String(c);if(/^[=+\-@]/.test(c)&&isNaN(parseAmount(c)))c="'"+c;return /[;"\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(';')).join('\r\n')}
+
+/* ================= événements ================= */
+const A={
+  'op-new':()=>opForm(),'op-edit':id=>opForm(id),'op-del':id=>commit('Opération supprimée',()=>removeOp(id)),
+  'ops-more':()=>{F.n+=100;rOpsList()},
+  'filter':id=>{Object.assign(F,{acc:'',cat:'',m:'',q:'',n:100});String(id||'').split('|').forEach(p=>{const i=p.indexOf(':');if(i>0){const k=p.slice(0,i);if(k in F)F[k]=p.slice(i+1)}});if(view()==='operations')rOps();else location.hash='#operations'},
+  'rec-new':()=>recForm(),'rec-edit':id=>recForm(id),
+  'rec-del':id=>{const r=S.recs.find(x=>x.id===id);if(!r)return;ask('Supprimer « '+esc(r.label||catName(r.cat))+' » ?','Les prochaines échéances ne seront plus créées. Les opérations déjà passées restent dans votre historique.','Supprimer',()=>commit('Opération récurrente supprimée',()=>{S.recs=S.recs.filter(x=>x.id!==id)}))},
+  'acc-new':()=>accForm(),'acc-edit':id=>accForm(id),
+  'acc-del':id=>{const a=S.accounts.find(x=>x.id===id);if(!a)return;const n=S.ops.filter(o=>o.acc===id).length;closeModal();ask('Supprimer « '+esc(a.name)+' » ?','Le compte'+(n?' et ses <b>'+n+' opérations</b>':'')+' seront supprimés, ainsi que ses opérations récurrentes. Vous pourrez annuler juste après.','Supprimer',()=>commit('Compte supprimé',()=>{S.accounts=S.accounts.filter(x=>x.id!==id);S.ops=S.ops.filter(o=>o.acc!==id);S.recs=S.recs.filter(r=>r.acc!==id&&r.to!==id)}))},
+  'cat-new':()=>catForm(),'cat-edit':id=>catForm(id),
+  'cat-del':id=>{const c=S.cats.find(x=>x.id===id);if(!c)return;const n=S.ops.filter(o=>o.cat===id).length,to=c.kind==='rev'?'autres_rev':'divers';closeModal();ask('Supprimer « '+esc(c.name)+' » ?',n?'Ses '+n+' opérations iront dans « '+esc(catName(to))+' ».':'Aucune opération n’utilise cette catégorie.','Supprimer',()=>commit('Catégorie supprimée',()=>{S.ops.forEach(o=>{if(o.cat===id)o.cat=to});S.recs.forEach(r=>{if(r.cat===id)r.cat=to});S.cats=S.cats.filter(x=>x.id!==id);S.rules=S.rules.filter(r=>r.cat!==id)}))},
+  'bm-prev':()=>{BM=addM(BM,-1);rBudget()},'bm-next':()=>{BM=addM(BM,1);rBudget()},
+  'imp-cancel':()=>{imp=null;rImport()},
+  'imp-go':()=>{const R=impCompute(),acc=imp.acc;if(!R.ok.length)return;commit(R.ok.length+' opération'+(R.ok.length>1?'s importées':' importée'),()=>{R.ok.forEach(o=>S.ops.push({id:uid(),date:o.date,label:o.label,amount:o.amount,acc,cat:guessCat(o.label,o.amount)}))});imp=null;Object.assign(F,{acc,cat:'',m:'',q:'',n:100});location.hash='#operations'},
+  'rule-add':()=>{const kw=val('r-kw').trim(),cat=val('r-cat');if(!kw){$('#r-kw').focus();return}commit('Règle ajoutée',()=>{S.rules.unshift({kw:nl(kw),cat})});$('#r-kw').value=''},
+  'rule-del':id=>commit('Règle supprimée',()=>{S.rules.splice(+id,1)}),
+  'rules-apply':()=>{const ch=[];S.ops.forEach(o=>{if(o.cat==='divers'||o.cat==='autres_rev'){const c=ruleCat(o.label);if(c&&c!==o.cat)ch.push([o.id,c])}});if(!ch.length){toast('Aucune opération « Divers » ne correspond aux règles.');return}commit(ch.length+' opération'+(ch.length>1?'s rangées':' rangée'),()=>{const m=Object.fromEntries(ch);S.ops.forEach(o=>{if(m[o.id])o.cat=m[o.id]})})},
+  'pw-change':()=>pwForm(),'mfa-reset':()=>mfaForm(),'rc-new':()=>rcForm(),
+  'vault-export':()=>exportVault(),
+  'exp-csv':()=>ask('Exporter en clair ?','Le fichier CSV n’est <b>pas chiffré</b> : toute personne qui y a accès peut lire vos opérations. Continuer ?','Exporter',()=>download('operations-'+today()+'.csv',opsCSV(),'text/csv;charset=utf-8')),
+  'wipe':()=>ask('Vider mes données ?','Comptes, opérations, récurrentes et réglages seront remis à zéro. Votre identifiant, mot de passe et code restent les mêmes.','Vider',()=>commit('Données vidées',()=>{const p=S.prefs;S=blank();S.prefs=p})),
+  'destroy':()=>ask('Supprimer l’appli de cet appareil ?','Tout sera effacé de cet appareil, y compris votre accès. Sans fichier chiffré de sauvegarde, vos données seront perdues définitivement.','Tout supprimer',async()=>{await Store.del('vault');try{localStorage.removeItem('mc-lastuser');localStorage.removeItem('mc-guard')}catch(e){}clearDom();V=null;gWelcome()}),
+  'lock':()=>lock(),
+  'install':()=>doInstall(),
+  'm-close':()=>closeModal()
+};
+document.getElementById('app').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b||b.disabled||!S)return;const f=A[b.dataset.act];if(f){e.preventDefault();f(b.dataset.id)}});
+$('#mform').addEventListener('submit',e=>{e.preventDefault();if(!mOk)return;const r=mOk();if(r==='busy')return;if(typeof r==='string'){$('#merr').textContent=r;return}closeModal()});
+$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#modal').hidden)closeModal()});
+$('#tundo').addEventListener('click',()=>{const f=undoFn;$('#toast').hidden=true;undoFn=null;if(f)f()});
+$('#mbody').addEventListener('change',e=>{
+  const id=e.target.id;
+  if(e.target.name==='f-type'){const t=e.target.value;$('#r-fcat').hidden=t==='vir';$('#r-acc2').hidden=t!=='vir';$('#l-acc').textContent=t==='vir'?'Depuis le compte':'Compte';if(t!=='vir')$('#f-cat').innerHTML=catOpts(t,t==='rev'?'salaire':(checked('f-credit')?'credits':'courses'));const rc=$('#r-credit');if(rc)rc.hidden=t!=='dep'}
+  else if(id==='f-rep')$('#r-rep').hidden=!e.target.checked;
+  else if(id==='f-endm'){$('#r-endn').hidden=e.target.value!=='count';$('#r-endd').hidden=e.target.value!=='date'}
+  else if(id==='f-credit'&&e.target.checked){if(CM.credits)$('#f-cat').value='credits';if(val('f-endm')==='none'){$('#f-endm').value='count';$('#r-endn').hidden=false;$('#r-endd').hidden=true}}
+  else if(id==='f-date')updBack();
+});
+let qT=null;
+$('#o-q').addEventListener('input',e=>{F.q=e.target.value;F.n=100;clearTimeout(qT);qT=setTimeout(rOpsList,150)});
+['o-acc','o-cat','o-m'].forEach(id=>$('#'+id).addEventListener('change',e=>{F[id.slice(2)]=e.target.value;F.n=100;rOpsList()}));
+document.getElementById('app').addEventListener('change',async e=>{
+  const el=e.target;if(!S)return;
+  if(el.dataset&&el.dataset.bud!==undefined){const c=S.cats.find(x=>x.id===el.dataset.bud);const v=el.value.trim()===''?0:parseAmount(el.value);if(c&&v>=0){c.budget=r2(v);save()}refocus(rBudget)}
+  else if(el.id==='r-autolock'){S.prefs.autolock=+el.value;save();toast('Verrouillage automatique : '+el.value+' min')}
+  else if(el.id==='f-csv'){await loadCSV(el.files[0]);el.value=''}
+  else if(el.id==='f-vault'){const f=el.files[0];el.value='';if(f)importVaultIn(f)}
+  else if(el.id==='f-legacy'){const f=el.files[0];el.value='';if(!f)return;try{const o=JSON.parse(await f.text());if(!o||!Array.isArray(o.accounts))throw 0;const s2=norm(o);s2.prefs=S.prefs;ask('Reprendre cette sauvegarde ?','Elle contient '+s2.accounts.length+' compte(s), '+s2.ops.length+' opération(s) et '+s2.recs.length+' récurrente(s). Vos données actuelles seront remplacées.','Reprendre',()=>commit('Sauvegarde reprise',()=>{S=s2}))}catch(x){toast('Ce fichier n’est pas une sauvegarde de l’ancienne appli.')}}
+  else if(imp&&el.id&&el.id.startsWith('m-')){const M=imp.map;if(el.id==='m-acc')imp.acc=el.value;else if(el.id==='m-mode'){M.mode=el.value;rImport();return}else if(el.id==='m-inv')M.inv=el.checked;else M[{'m-date':'date','m-label':'label','m-amt':'amt','m-deb':'deb','m-cre':'cre'}[el.id]]=+el.value;rImpPrev()}
+});
+document.addEventListener('dragover',e=>{const d=e.target.closest&&e.target.closest('#drop');if(d){e.preventDefault();d.classList.add('over')}});
+document.addEventListener('dragleave',e=>{const d=e.target.closest&&e.target.closest('#drop');if(d)d.classList.remove('over')});
+document.addEventListener('drop',e=>{const d=e.target.closest&&e.target.closest('#drop');if(d&&S){e.preventDefault();d.classList.remove('over');loadCSV(e.dataTransfer.files[0])}});
+addEventListener('hashchange',()=>{if(S){render();scrollTo(0,0)}});
+let lastDay_=today();
+function tick(){if(!S)return;const t=today(),changed=t!==lastDay_;if(changed){lastDay_=t;BM=ym(t)}if(runRecurring()){save();toast('Nouvelles opérations récurrentes ajoutées');refocus(render)}else if(changed)refocus(render)}
+setInterval(tick,30*60*1000);
+addEventListener('pagehide',()=>{if(pendingSave){clearTimeout(pendingSave);pendingSave=null;flush()}});
+
+/* ================= démarrage ================= */
+async function boot(){
+  if(!window.crypto||!crypto.subtle){showGate(head('Navigateur non compatible','Ouvrez cette appli dans Chrome, Edge ou Firefox récent, depuis son adresse https.'));return}
+  if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').then(reg=>{reg.addEventListener('updatefound',()=>{const w=reg.installing;if(w)w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)toast('Nouvelle version prête : elle s’appliquera à la prochaine ouverture.')})})}).catch(()=>{})}
+  const v=await Store.get('vault');
+  if(validVault(v)){V=v;gLogin()}else gWelcome();
+}
+boot();
+}
