@@ -1,377 +1,342 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" data-ui-key="mc-ui">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#bfe3ee" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#12313e" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F7F4EE">
 <title>Mes comptes</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="base.css">
+<script src="ui.js"></script>
 <style>
-/* VOICE work: a calm personal money tool behind a locked door, exact, written for a beginner
-   IDEA a survey map of your money: sea, land, contour lines, one magenta mark for spending; the lock screen is the same map seen from far away
-   PICTURE the balance drawn as a land mass with contour lines rising out of the sea band, the coming months dashed like a planned route
-   COLOUR land #fbfbf2 ground, sea #bfe3ee band, ink #13242e, contour brown #a8551b, magenta #d6127e for spending and losses, deep sea blue for income
-   TYPE Overpass 800 for figures and titles, Overpass 400/600 for text, shipped with the app so it works offline
-   LAYOUT laptop: sea band with balance and four figures over a full-width chart, panels in two columns; phone: one column */
-@font-face{font-family:Overpass;font-weight:400;font-display:swap;src:url(fonts/overpass-latin-400-normal.woff2) format("woff2")}
-@font-face{font-family:Overpass;font-weight:600;font-display:swap;src:url(fonts/overpass-latin-600-normal.woff2) format("woff2")}
-@font-face{font-family:Overpass;font-weight:800;font-display:swap;src:url(fonts/overpass-latin-800-normal.woff2) format("woff2")}
-:root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--ink:light-dark(#13242e,#e4eef1);--mute:light-dark(#526773,#9db3bd);--sea:light-dark(#bfe3ee,#12313e);--pos:light-dark(#0b5d78,#78cfe9);--neg:light-dark(#c0106f,#ff6bb5);--brown:light-dark(#a8551b,#e3a273);--panel:light-dark(#ffffff,#132732);--line:light-dark(#dcdfcf,#2a4450);--soft:light-dark(#e9f1ec,#1b3540)}
-*{box-sizing:border-box;min-width:0}
-html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
-h1,h2{font-weight:800;line-height:1.05;letter-spacing:-.02em;margin:0;text-wrap:balance}
-h1{font-size:clamp(30px,4.4vw,44px)}h2{font-size:21px}
-[hidden]{display:none!important}
-.band{padding-block:clamp(22px,3.4vw,44px);padding-left:max(5vw,16px,env(safe-area-inset-left));padding-right:max(5vw,16px,env(safe-area-inset-right))}
-.wrap{max-width:1240px;margin-inline:auto}
-.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:8px;border:1.5px solid var(--ink);background:var(--ink);color:var(--bg);font:600 16px Overpass,system-ui,sans-serif;cursor:pointer;text-decoration:none;white-space:nowrap}
-.btn:hover{filter:brightness(1.15)}
-.btn[disabled]{opacity:.5;cursor:default}
-.btn.ghost{background:transparent;color:var(--ink)}
-.btn.sm{min-height:38px;padding:0 12px;font-size:15px}
-.btn.danger{background:var(--neg);border-color:var(--neg);color:#fff}
-.btn.ghost.danger{background:transparent;color:var(--neg)}
-.btn.wide{width:100%}
-.lnk{border:0;background:none;padding:2px 0;color:var(--pos);font:600 15px Overpass,system-ui,sans-serif;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
-button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--brown);outline-offset:2px}
-input,select{font:16px Overpass,system-ui,sans-serif;color:var(--ink);background:var(--panel);border:1.5px solid var(--line);border-radius:8px;min-height:44px;padding:0 12px;width:100%}
-input:focus,select:focus{border-color:var(--ink)}
-.frow{display:grid;gap:4px}
-.frow label{font-weight:600;font-size:15px}
-.chk{display:flex;gap:10px;align-items:center;font-size:15px}
-.chk input{width:22px;min-height:22px;height:22px;flex:none}
-.hint{font-size:14px;color:var(--mute);margin:6px 0 0}
-.err{color:var(--neg);margin:0;font-weight:600}
-.err:empty{display:none}
-.pos{color:var(--pos)}.neg{color:var(--neg)}
-.num{font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* Mes comptes — pages propres à l'appli (la base commune est dans base.css) */
+/* accueil */
+.hello{margin-bottom:1.1rem}
+.eyebrow{margin:0 0 .15rem;color:var(--mute);font-weight:500;font-size:1.02rem}
+.hero{background:var(--panel);border:1px solid var(--line);border-radius:28px;padding:clamp(1.1rem,2.5vw,1.75rem);box-shadow:var(--shadow);display:grid;gap:1.1rem}
+.hhead{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}
+.lbl{color:var(--mute);font-weight:500}
+.big{font-weight:700;font-size:clamp(2.3rem,1.5rem + 3vw,3.5rem);line-height:1;letter-spacing:-.035em;margin:.4rem 0 .45rem;white-space:nowrap}
+.big.md{font-size:clamp(1.9rem,1.4rem + 2vw,2.6rem);margin:.3rem 0 .4rem}
+.sub{margin:0;color:var(--mute)}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+.kpis.k4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.kpi{border-radius:18px;padding:.8rem .9rem .75rem;display:grid;gap:.05rem;align-content:start;background:var(--soft)}
+.kpi.t-brand{background:var(--brand-soft)}.kpi.t-neg{background:var(--neg-soft)}.kpi.t-pos{background:var(--pos-soft)}.kpi.t-acc{background:var(--acc-soft)}
+.kico{font-size:1.15rem;line-height:1;margin-bottom:.35rem}
+.kpi .kl{font-size:.88rem;color:var(--mute-t);font-weight:500}
+.kpi b{font-size:clamp(1.15rem,1rem + .55vw,1.45rem);white-space:nowrap;letter-spacing:-.01em}
+.kpi small{font-size:.82rem;color:var(--mute-t);min-height:1.2em;line-height:1.35}
+.fig{position:relative;min-height:18rem}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;overflow:visible}
+.legend{display:flex;flex-wrap:wrap;gap:.4rem 1.2rem;margin:0;font-size:.88rem;color:var(--mute)}
+.legend span{display:inline-flex;align-items:center;gap:.45rem}
+.legend i{display:inline-block;width:1.6rem;height:0;border-top:3px solid var(--brand);border-radius:2px}
+.legend i.f{border-top-style:dotted}
+.area.f{fill:var(--brand);fill-opacity:.07}
+.line{fill:none;stroke:var(--brand);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.line.f{stroke-dasharray:1 8;stroke-width:3.5}
+.gl{stroke:var(--line);stroke-width:1}
+.zl{stroke:var(--neg-fill);stroke-width:1.5;stroke-dasharray:5 5}
+.tl{stroke:var(--mute);stroke-opacity:.45;stroke-dasharray:3 4}
+.tk{font-size:.78rem;fill:var(--mute)}
+.tk.b{font-weight:700;fill:var(--ink)}
+.tk.z{fill:var(--neg)}
+.lv{font-weight:700;font-size:.95rem;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:5px;stroke-linejoin:round}
+.lv.f{font-weight:500;font-size:.85rem}
+.halo{fill:var(--brand);fill-opacity:.18}
+.dot{fill:var(--brand);stroke:var(--panel);stroke-width:3}
+.dot.f{fill:var(--panel);stroke:var(--brand);stroke-width:2.5}
+.tipr{fill:var(--ink)}.tipt{fill:var(--bg);font-size:.85rem;font-weight:500}.tipt.b{font-weight:700;font-size:1rem}
+.tipl{stroke:var(--ink);stroke-opacity:.3}.tipc{fill:var(--brand);stroke:var(--panel);stroke-width:2.5}
+.row{display:flex;justify-content:space-between;align-items:center;gap:.75rem;width:100%;padding:.55rem .5rem;border:0;border-radius:16px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;min-height:3.6rem}
+.row+.row{margin-top:.1rem}
+.row:hover{background:var(--soft)}
+.row .rl{display:flex;align-items:center;gap:.8rem}
+.row b{font-weight:500}
+.row small{display:block;color:var(--mute);font-size:.86rem}
+.row .r{text-align:right}
+.bars{display:grid;gap:.35rem}
+.bar{display:grid;grid-template-columns:minmax(7.5rem,13rem) minmax(0,1fr) minmax(5.5rem,auto);gap:.75rem;align-items:center;width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;padding:.4rem;border-radius:14px}
+button.bar{cursor:pointer}button.bar:hover{background:var(--soft)}
+.bar .bl{display:flex;align-items:center;gap:.6rem}
+.bar .bl .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt{height:.7rem;background:var(--soft);border-radius:99px;overflow:hidden;display:flex}
+.bt i{display:block;height:100%;background:var(--neg-fill);border-radius:99px}
+.bt i.p{background:var(--pos-fill)}.bt i.b{background:var(--acc-fill)}.bt i.g{background:var(--brand)}
+.bv{white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right;font-weight:700}
+.eq{display:grid;margin-top:.9rem;background:var(--panel2);border:1px solid var(--line);border-radius:16px;padding:.3rem .9rem}
+.eq div{display:flex;justify-content:space-between;align-items:center;gap:.75rem;padding:.55rem 0;border-top:1px solid var(--line)}
+.eq div:first-child{border-top:0}
+.eq .tot{border-top:2px solid var(--ink);font-weight:700}
+.eq small{color:var(--mute);font-size:.82rem;display:block}
+/* opérations */
+.toolbar{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,2fr);gap:.6rem;margin:1.1rem 0 .8rem}
+.fsel{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem}
+.search{position:relative;display:block}
+.search .i{position:absolute;left:.95rem;top:50%;transform:translateY(-50%);color:var(--mute);pointer-events:none;width:1.2rem;height:1.2rem}
+.search input{padding-left:2.7rem;border-radius:999px}
+.fsel select{border-radius:999px}
+.totals{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.2rem 0 .9rem}
+.totals>span{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:.3rem .85rem;font-size:.9rem;color:var(--mute)}
+.totals b:not(.pos):not(.neg){color:var(--ink)}
+.olist{list-style:none;margin:0;padding:0;display:grid}
+.oday{font-size:.8rem;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.05em;padding:1rem .5rem .3rem}
+.oday:first-child{padding-top:.1rem}
+.orow{display:flex;align-items:center;gap:.15rem;border-radius:16px}
+.orow:hover{background:var(--soft)}
+.omain{flex:1;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.8rem;align-items:center;border:0;background:none;color:inherit;font:inherit;text-align:left;padding:.55rem .5rem;border-radius:16px;cursor:pointer;min-height:3.6rem}
+.otx b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.otx small{display:block;color:var(--mute);font-size:.86rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.otx .note{font-style:italic}
+.chip{display:inline-flex;align-items:center;gap:.25rem;padding:.05rem .55rem;border-radius:99px;background:var(--soft);font-size:.8rem;white-space:nowrap;font-weight:500;color:var(--ink);vertical-align:1px}
+.chip.rec{background:var(--acc-soft);color:var(--acc)}
+.loadmore{margin-top:.9rem}
+.scroll{overflow-x:auto}
+.tbl{width:100%;border-collapse:collapse}
+.tbl th{text-align:left;font-size:.85rem;color:var(--mute);font-weight:500;padding:.5rem;border-bottom:1.5px solid var(--line)}
+.tbl td{padding:.6rem .5rem;border-bottom:1px solid var(--line);vertical-align:middle}
+.tbl .r{text-align:right}.tbl .nw{white-space:nowrap}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:.5rem;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;align-items:center;gap:.75rem;border:0;padding:.2rem 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mute);font-size:.82rem;text-align:left}.stack td:empty{display:none}}
+/* récurrentes */
+.rgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:1.25rem;align-items:start}
+.rrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:.35rem .8rem;align-items:center;padding:.75rem 0;border-top:1px solid var(--line)}
+.gh+.rrow{border-top:0}
+.rrow .nm{font-weight:700}
+.rrow small{display:block;color:var(--mute);font-size:.86rem}
+.rrow .prog{grid-column:2/-1}
+.rrow .prog small{margin-top:.3rem}
+.rrow.off{opacity:.55}
+.act{white-space:nowrap;text-align:right}
+.gh{font-size:.8rem;color:var(--mute);font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin:1.3rem 0 .3rem}
+.gh:first-child{margin-top:0}
+.uprow{display:grid;grid-template-columns:3rem minmax(0,1fr) auto;gap:.8rem;align-items:center;padding:.5rem 0;border-top:1px solid var(--line)}
+.uprow:first-child{border-top:0}
+.uprow small{display:block;color:var(--mute);font-size:.86rem}
+.dbadge{display:grid;place-items:center;align-content:center;width:3rem;height:3.1rem;border-radius:14px;background:var(--soft);line-height:1.05}
+.dbadge b{font-size:1.1rem}.dbadge small{font-size:.72rem;color:var(--mute)}
+/* budget */
+.mnav{display:flex;align-items:center;gap:.3rem;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:.2rem}
+.mnav b{font-size:1.02rem;min-width:9em;text-align:center}
+.meter{height:1rem;border-radius:99px;background:var(--soft);overflow:hidden;display:flex;margin:.9rem 0 .6rem}
+.meter i{display:block;height:100%}
+.brow{display:grid;grid-template-columns:minmax(9rem,14rem) minmax(0,1fr) 8.5rem 7rem;gap:.75rem;align-items:center;padding:.5rem 0;border-top:1px solid var(--line)}
+.brow:first-child{border-top:0}
+.brow .nm{display:flex;align-items:center;gap:.6rem;border:0;background:none;color:inherit;font:inherit;font-weight:500;text-align:left;padding:.2rem 0;cursor:pointer;min-height:2.75rem}
+.brow .nm:hover .t{text-decoration:underline;text-underline-offset:3px}
+.brow input{min-height:2.75rem;text-align:right;border-radius:12px}
+.brow .bv{border:0;background:none;color:inherit;font:inherit;font-weight:700;cursor:pointer;padding:.2rem 0;border-radius:8px}
+.brow .bv small{display:block;font-weight:400;font-size:.8rem;color:var(--mute)}
+.mhead{display:flex;justify-content:space-between;gap:.6rem;width:100%;border:0;background:none;color:inherit;font:inherit;padding:.25rem .4rem;cursor:pointer;border-radius:10px;margin-top:.4rem}
+.mhead:hover{background:var(--soft)}
+/* importer + réglages */
+.drop{border:2px dashed var(--field);display:grid;gap:.75rem;justify-items:start;align-content:center;min-height:13rem;box-shadow:none;background:var(--panel2)}
+.drop.over{border-color:var(--brand);background:var(--brand-soft)}
+.map{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:.8rem 1rem;margin-bottom:1rem}
+.map .chk{grid-column:1/-1}
+.radd{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:.5rem;margin:.8rem 0}
+.rules{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:.9rem;max-height:16rem;overflow:auto;padding:.1rem}
+.rule{display:inline-flex;align-items:center;gap:.25rem;padding:.1rem .1rem .1rem .8rem;border-radius:99px;background:var(--soft);font-size:.88rem}
+.rule .ib{min-width:2.25rem;height:2.25rem}
+.uigrid{display:grid;gap:1rem;margin-top:.9rem}
+.uigrid .lab{font-weight:500;font-size:.95rem;margin:0 0 .35rem}
+.repbox{border:1.5px dashed var(--field);border-radius:16px;padding:.9rem;display:grid;gap:.9rem}
+.mnote{margin:0;border-radius:16px}
+@media(max-width:1100px){.kpis.k4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:860px){.rgrid{grid-template-columns:minmax(0,1fr)}.toolbar{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.fig{min-height:15rem}.fsel{display:flex;overflow-x:auto;scrollbar-width:none;padding-bottom:.1rem}.fsel select{flex:none;width:auto;max-width:13rem;min-width:9.5rem}}
+@media(max-width:640px){.brow{grid-template-columns:minmax(0,1fr) 6.5rem}.brow .bt{grid-column:1/-1;order:3}.brow .bv{grid-column:1/-1;order:4;text-align:left}.ph .btn.hidem{display:none}}
+@media(max-width:520px){.radd{grid-template-columns:minmax(0,1fr)}.bar{grid-template-columns:minmax(0,1fr) auto}.bar .bt{grid-column:1/-1;order:3}}
+.totals>span{white-space:nowrap}
+@media(max-width:600px){.orow .ib{display:none}.totals{gap:.3rem}.totals>span{font-size:.82rem;padding:.2rem .65rem}}
+@media(max-width:360px){.kpis,.kpis.k4{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){:root[data-size=xl] .kpis.k4{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
 
-<style>
-.gate{min-height:100svh;background:var(--sea);display:grid;place-items:center;padding:24px 16px calc(24px + env(safe-area-inset-bottom));position:relative;overflow:hidden}
-.gate>svg{position:absolute;inset:auto 0 0 0;width:100%;height:42%;pointer-events:none}
-.gland{fill:var(--bg)}.gcont{fill:none;stroke:var(--brown);stroke-opacity:.3;stroke-width:1.2}.gcoast{fill:none;stroke:var(--brown);stroke-width:2.5}
-.gcard{position:relative;z-index:1;width:min(460px,100%);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:26px clamp(18px,4vw,30px);display:grid;gap:14px;box-shadow:0 12px 36px rgb(0 0 0/.14)}
-.gcard.w{width:min(560px,100%)}
-.glogo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px}
-.steps-dots{display:flex;gap:6px}.steps-dots i{width:28px;height:5px;border-radius:3px;background:var(--line)}.steps-dots i.on{background:var(--ink)}
-.qr{display:grid;place-items:center;background:#fff;border-radius:10px;padding:10px;width:min(240px,100%);margin-inline:auto}
-.qr svg{width:100%;height:auto;display:block}
-.secret{font:600 16px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.06em;word-break:break-all;background:var(--soft);border-radius:8px;padding:10px 12px;text-align:center}
-.params{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:14px;color:var(--mute);margin:0}
-.params dt{font-weight:600;color:var(--ink)}.params dd{margin:0}
-.code{font:800 28px Overpass,system-ui,sans-serif;letter-spacing:.3em;text-align:center;min-height:56px}
-.meter2{height:6px;border-radius:3px;background:var(--line);overflow:hidden}.meter2 i{display:block;height:100%;width:0;background:var(--neg);transition:width .2s}
-.callout{border-radius:10px;background:var(--soft);padding:12px 14px}
-.callout.warn{background:color-mix(in srgb,var(--neg) 12%,var(--panel))}
-.gsteps{margin:0;padding-left:1.3em;display:grid;gap:8px}
-.gfoot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center}
-.busy{display:flex;align-items:center;gap:10px;color:var(--mute)}
-.busy::before{content:"";width:16px;height:16px;border-radius:50%;border:2.5px solid var(--line);border-top-color:var(--ink);animation:spin .8s linear infinite}
-@keyframes spin{to{transform:rotate(1turn)}}
-</style>
 <div id="gate" class="gate">
-  <svg viewBox="0 0 1200 400" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><clipPath id="gl"><path d="M0 230 C160 170 260 250 420 180 S700 120 860 150 S1080 90 1200 60 L1200 400 L0 400Z"/></clipPath></defs><path class="gland" d="M0 230 C160 170 260 250 420 180 S700 120 860 150 S1080 90 1200 60 L1200 400 L0 400Z"/><g clip-path="url(#gl)"><path class="gcont" transform="translate(0,22)" d="M0 230 C160 170 260 250 420 180 S700 120 860 150 S1080 90 1200 60"/><path class="gcont" transform="translate(0,44)" d="M0 230 C160 170 260 250 420 180 S700 120 860 150 S1080 90 1200 60"/><path class="gcont" transform="translate(0,66)" d="M0 230 C160 170 260 250 420 180 S700 120 860 150 S1080 90 1200 60"/><path class="gcont" transform="translate(0,88)" d="M0 230 C160 170 260 250 420 180 S700 120 860 150 S1080 90 1200 60"/></g><path class="gcoast" d="M0 230 C160 170 260 250 420 180 S700 120 860 150 S1080 90 1200 60"/></svg>
+  <svg viewBox="0 0 1200 420" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <circle class="gsun" cx="905" cy="150" r="74"/>
+    <path class="gh1" d="M0 250 C170 175 360 225 560 190 S920 120 1200 175 V420 H0Z"/>
+    <path class="gh2" d="M0 310 C190 255 380 300 580 268 S930 225 1200 270 V420 H0Z"/>
+    <path class="gleaf" d="M250 300 c-6-34 10-58 34-72 c4 30-8 56-34 72z M286 304 c10-26 32-40 58-40 c-12 24-32 38-58 40z"/>
+    <path class="gleaf" d="M980 262 c-8-30 6-52 28-64 c4 28-6 50-28 64z M1012 266 c10-22 28-34 50-34 c-10 22-28 34-50 34z"/>
+    <path class="gh3" d="M0 360 C230 328 430 362 650 340 S1000 318 1200 350 V420 H0Z"/>
+  </svg>
   <div class="gcard" id="gcard"><p class="busy">Ouverture…</p></div>
 </div>
 
 <div id="app" hidden>
-<style>
-.top{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top)}
-.top .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:10px max(5vw,16px) 0}
-.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px;letter-spacing:-.01em}
-.store{font-size:13px;color:var(--mute);display:flex;align-items:center;gap:6px}
-.store::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--pos)}
-.store.warn{color:var(--neg)}.store.warn::before{background:var(--neg)}
-.top .add{margin-left:auto}
-.tabs{display:flex;gap:4px;width:100%;overflow-x:auto;scrollbar-width:none}
-.tabs a{flex:none;padding:10px 12px 12px;color:var(--mute);text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
-.tabs a:hover{color:var(--ink)}
-.tabs a.on{color:var(--ink);border-bottom-color:var(--neg)}
-@media(max-width:600px){.top{position:static}.tabs{flex-wrap:wrap;gap:0 2px}.tabs a{padding:8px 9px 10px}}
-</style>
-<header class="top">
-  <div class="wrap">
-    <div class="brand"><img src="icons/icon-192.png" width="30" height="30" alt="" style="border-radius:7px">Mes comptes</div>
-    <span class="store" id="store">Chiffré sur cet appareil</span>
-    <button class="btn sm add" data-act="op-new" type="button">+ Opération</button>
-    <button class="btn sm ghost" data-act="lock" type="button" title="Verrouiller l’application"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Verrouiller</button>
-    <nav class="tabs" id="tabs" aria-label="Sections">
-      <a href="#accueil">Accueil</a><a href="#operations">Opérations</a><a href="#recurrentes">Récurrentes</a><a href="#budget">Budget</a><a href="#importer">Importer un relevé</a><a href="#reglages">Réglages</a>
-    </nav>
-  </div>
-</header>
+  <button class="skip" type="button" id="skip">Aller au contenu</button>
 
-<style>
-.hero{background:var(--sea);padding-bottom:0}
-.hero .wrap{display:grid;gap:18px}
-.hhead{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:20px 40px;align-items:end}
-.big{font-weight:800;font-size:clamp(40px,7vw,68px);line-height:1;letter-spacing:-.03em;margin:10px 0 6px;white-space:nowrap}
-.big.md{font-size:clamp(32px,5vw,48px)}
-.sub{margin:0;color:var(--mute)}
-.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:color-mix(in srgb,var(--ink) 18%,transparent);border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);border-radius:10px;overflow:hidden}
-.kpis.k4{grid-template-columns:repeat(4,minmax(0,1fr))}
-.kpi{background:var(--sea);padding:12px 14px;display:grid;gap:2px;align-content:start}
-.kpis.on-bg .kpi{background:var(--panel)}
-.kpi>span{font-size:14px;color:var(--mute)}
-.kpi b{font-size:clamp(20px,2.4vw,26px);font-weight:800;white-space:nowrap;letter-spacing:-.01em}
-.kpi small{font-size:14px;color:var(--mute);min-height:1.2em}
-.fig{position:relative;min-height:320px}
-.fig>svg{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y}
-.land{fill:var(--bg)}.land.f{fill:var(--bg);fill-opacity:.5}
-.coast{fill:none;stroke:var(--brown);stroke-width:2.5}.coast.f{stroke-dasharray:7 6}
-.cont{fill:none;stroke:var(--brown);stroke-opacity:.32;stroke-width:1}
-.gl{stroke:var(--ink);stroke-opacity:.13}
-.tl{stroke:var(--ink);stroke-opacity:.45;stroke-dasharray:3 4}
-.tk{font-size:13px;fill:var(--mute);font-family:Overpass,system-ui,sans-serif}
-.lv{font:800 16px Overpass,system-ui,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--sea);stroke-width:5px}
-.lv.f{font-weight:600;font-size:14px}
-.dot{fill:var(--neg);stroke:var(--bg);stroke-width:2.5}.dot.f{fill:var(--bg);stroke:var(--brown);stroke-width:2}
-.tipr{fill:var(--ink)}.tipt{fill:var(--bg);font:600 14px Overpass,system-ui,sans-serif}.tipt.b{font-weight:800;font-size:16px}
-.tipl{stroke:var(--ink);stroke-opacity:.5}.tipc{fill:var(--ink);stroke:var(--bg);stroke-width:2}
-.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px clamp(14px,2vw,22px)}
-.ph{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin-bottom:12px}
-.row{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;padding:12px 4px;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.row:first-child{border-top:0}
-.row:hover{background:var(--soft)}
-.row small{display:block;color:var(--mute);font-size:14px}
-.row .r{text-align:right}
-.empty{color:var(--mute);padding:14px 0;margin:0}
-.bars{display:grid;gap:6px}
-.bar{display:grid;grid-template-columns:minmax(6.5em,11em) minmax(0,1fr) minmax(6.5em,auto);gap:12px;align-items:center;width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;padding:4px 2px;border-radius:6px}
-button.bar{cursor:pointer}button.bar:hover{background:var(--soft)}
-.bar .bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt{height:12px;background:var(--soft);border-radius:3px;overflow:hidden;display:flex}
-.bt i{display:block;height:100%;background:var(--neg)}
-.bt i.p{background:var(--pos)}.bt i.b{background:var(--brown)}
-.bv{white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right;font-weight:600}
-.eq{display:grid;margin-top:10px}
-.eq div{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line)}
-.eq div:first-child{border-top:0}
-.eq .tot{border-top:1.5px solid var(--ink);font-weight:800}
-.eq small{color:var(--mute);font-size:13px;display:block}
-@media(max-width:980px){.kpis.k4{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:820px){.hhead{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:700px){.grid2{grid-template-columns:minmax(0,1fr)}.fig{min-height:250px}}
-@media(max-width:420px){.kpis,.kpis.k4{grid-template-columns:minmax(0,1fr)}.bar{grid-template-columns:minmax(0,1fr) auto}.bar .bt{grid-column:1/-1;order:3}}
-</style>
-<main>
+  <aside class="side" aria-label="Menu principal">
+    <div class="brand"><img src="icons/icon-192.png" width="36" height="36" alt="">Mes comptes</div>
+    <button class="btn wide" data-act="op-new" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nouvelle opération</button>
+    <nav class="snav" aria-label="Sections">
+      <a href="#accueil" data-nav="accueil"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7M6 9.5V20h12V9.5"/></svg>Accueil</a>
+      <a href="#operations" data-nav="operations"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>Opérations</a>
+      <a href="#recurrentes" data-nav="recurrentes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2.5 20 5.5l-3 3M4 11.5V10a4.5 4.5 0 0 1 4.5-4.5H20M7 21.5l-3-3 3-3M20 12.5V14a4.5 4.5 0 0 1-4.5 4.5H4"/></svg>Récurrentes</a>
+      <a href="#budget" data-nav="budget"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 13.5A8.5 8.5 0 1 1 10.5 3.5v10z"/><path d="M14 3.2a8.5 8.5 0 0 1 6.8 6.8H14z"/></svg>Budget</a>
+      <a href="#importer" data-nav="importer"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>Importer un relevé</a>
+      <a href="#reglages" data-nav="reglages"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>Réglages</a>
+    </nav>
+    <div class="sfoot">
+      <span class="store">Chiffré sur cet appareil</span>
+      <div class="btns"><button class="btn sm ghost icon" data-act="theme" type="button"></button><button class="btn sm ghost" data-act="lock" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>Verrouiller</button></div>
+    </div>
+  </aside>
+
+  <header class="mtop">
+    <div class="brand"><img src="icons/icon-192.png" width="32" height="32" alt="">Mes comptes</div>
+    <button class="btn sm ghost icon" data-act="theme" type="button"></button>
+    <button class="btn sm ghost icon" data-act="lock" type="button" aria-label="Verrouiller l’application" title="Verrouiller"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg></button>
+  </header>
+
+<main id="main" tabindex="-1">
 <section class="view" id="v-accueil" hidden>
-  <div class="band hero">
-    <div class="wrap">
+  <div class="page">
+    <div class="hello"><p class="eyebrow" id="h-hello">Bonjour 👋</p><h1>Mon argent</h1></div>
+    <div class="hero">
       <div class="hhead">
-        <div><h1>Argent sur mes comptes</h1><p class="big" id="h-total"></p><p class="sub" id="h-sub"></p></div>
-        <div class="kpis" id="h-kpis"></div>
+        <div><span class="lbl">Sur tous mes comptes aujourd’hui</span><p class="big" id="h-total"></p><p class="sub" id="h-sub"></p></div>
+        <div class="kpis k4" id="h-kpis"></div>
       </div>
       <div class="fig" id="f-hist"><svg id="s-hist" role="img" aria-label="Argent total sur vos comptes, mois par mois, et prévision des prochains mois"></svg></div>
+      <p class="legend"><span><i></i>Argent réel, fin de chaque mois</span><span><i class="f"></i>Prévision (récurrentes + dépenses habituelles)</span><span>Touchez la courbe pour le détail</span></p>
     </div>
+    <div class="grid2" style="margin-top:1.25rem">
+      <div class="panel"><div class="ph"><h2><span class="bub c1" aria-hidden="true">🏦</span>Mes comptes</h2><button class="btn sm ghost" data-act="acc-new" type="button">+ Compte</button></div><div id="a-accs"></div></div>
+      <div class="panel"><div class="ph"><h2><span class="bub c2" aria-hidden="true">🐷</span>Combien mettre de côté ?</h2><a class="btn sm ghost" href="#budget">Détails</a></div><div id="a-plan"></div></div>
+    </div>
+    <div class="grid2" style="margin-top:1.25rem">
+      <div class="panel"><div class="ph"><h2><span class="bub c3" aria-hidden="true">💸</span><span id="a-mt">Dépenses du mois</span></h2><a class="btn sm ghost" href="#budget">Budget</a></div><div id="a-cats"></div></div>
+      <div class="panel"><div class="ph"><h2><span class="bub" aria-hidden="true">🗓️</span>À venir (30 jours)</h2><a class="btn sm ghost" href="#recurrentes">Récurrentes</a></div><div id="a-up"></div></div>
+    </div>
+    <div class="panel" style="margin-top:1.25rem"><div class="ph"><h2><span class="bub c1" aria-hidden="true">🧾</span>Dernières opérations</h2><a class="btn sm ghost" href="#operations">Tout voir</a></div><div id="a-last"></div></div>
   </div>
-  <div class="band" style="padding-top:8px"><div class="wrap">
-    <p class="hint" style="margin:0 0 18px">Trait plein : argent total sur vos comptes à la fin de chaque mois. Pointillés : prévision d’après vos opérations récurrentes et vos dépenses habituelles. Passez la souris ou le doigt sur la courbe pour voir le détail.</p>
-    <div class="grid2">
-      <div class="panel"><div class="ph"><h2>Mes comptes</h2><button class="btn sm ghost" data-act="acc-new" type="button">+ Compte</button></div><div id="a-accs"></div></div>
-      <div class="panel"><div class="ph"><h2>Combien mettre de côté ?</h2><a class="btn sm ghost" href="#budget">Détails</a></div><div id="a-plan"></div></div>
-    </div>
-    <div class="grid2" style="margin-top:20px">
-      <div class="panel"><div class="ph"><h2 id="a-mt">Dépenses du mois</h2><a class="btn sm ghost" href="#budget">Budget</a></div><div id="a-cats"></div></div>
-      <div class="panel"><div class="ph"><h2>À venir (30 jours)</h2><a class="btn sm ghost" href="#recurrentes">Récurrentes</a></div><div id="a-up"></div></div>
-    </div>
-    <div class="panel" style="margin-top:20px"><div class="ph"><h2>Dernières opérations</h2><a class="btn sm ghost" href="#operations">Tout voir</a></div><div id="a-last"></div></div>
-  </div></div>
 </section>
 
-<style>
-.toolbar{display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));gap:10px;margin:18px 0 12px}
-.totals{display:flex;flex-wrap:wrap;gap:6px 22px;margin:4px 0 12px;color:var(--mute)}
-.totals b{color:var(--ink)}
-.scroll{overflow-x:auto}
-.tbl{width:100%;border-collapse:collapse}
-.tbl th{text-align:left;font-size:14px;color:var(--mute);font-weight:600;padding:8px 8px;border-bottom:1.5px solid var(--ink)}
-.tbl td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
-.tbl .r{text-align:right}
-.tbl .nw{white-space:nowrap}
-.tbl td small{display:block;color:var(--mute);font-size:13px}
-.chip{display:inline-block;padding:2px 9px;border-radius:99px;background:var(--soft);font-size:14px;white-space:nowrap}
-.chip.rec{background:color-mix(in srgb,var(--brown) 16%,var(--panel))}
-.act{white-space:nowrap;text-align:right}
-.ib{display:inline-grid;place-items:center;width:40px;height:40px;border:0;border-radius:8px;background:none;color:var(--mute);cursor:pointer}
-.ib:hover{background:var(--soft);color:var(--ink)}
-.more{margin-top:14px}
-@media(max-width:760px){.toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}.toolbar .q{grid-column:1/-1}}
-@media(max-width:600px){table{font-size:14px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;align-items:center;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mute);font-size:13px;text-align:left}.stack td:empty{display:none}}
-</style>
 <section class="view" id="v-operations" hidden>
-  <div class="band"><div class="wrap">
-    <div class="ph"><h1>Opérations</h1><button class="btn" data-act="op-new" type="button">+ Ajouter une opération</button></div>
+  <div class="page">
+    <div class="ph"><h1>Opérations</h1><button class="btn hidem" data-act="op-new" type="button">+ Ajouter une opération</button></div>
     <div class="toolbar">
-      <input class="q" id="o-q" type="search" placeholder="Rechercher un libellé, un montant…" aria-label="Rechercher" autocomplete="off">
-      <select id="o-acc" aria-label="Filtrer par compte"></select>
-      <select id="o-cat" aria-label="Filtrer par catégorie"></select>
-      <select id="o-m" aria-label="Filtrer par mois"></select>
+      <label class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><input id="o-q" type="search" placeholder="Rechercher un libellé, un montant…" aria-label="Rechercher une opération" autocomplete="off"></label>
+      <div class="fsel"><select id="o-acc" aria-label="Filtrer par compte"></select><select id="o-cat" aria-label="Filtrer par catégorie"></select><select id="o-m" aria-label="Filtrer par mois"></select></div>
     </div>
     <div class="totals" id="o-tot"></div>
     <div class="panel" id="o-list"></div>
-  </div></div>
+  </div>
 </section>
 
-<style>
-.rgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px;align-items:start}
-.rrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 14px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
-.rrow:first-of-type{border-top:0}
-.rrow .nm{font-weight:600}
-.rrow small{display:block;color:var(--mute);font-size:14px}
-.rrow .prog{grid-column:1/-1}
-.rrow.off{opacity:.55}
-.gh{font-size:17px;margin:20px 0 4px}
-.gh:first-child{margin-top:0}
-.uprow{display:grid;grid-template-columns:4.6em minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line)}
-.uprow:first-child{border-top:0}
-.uprow b{font-variant-numeric:tabular-nums}
-.uprow small{display:block;color:var(--mute);font-size:13px}
-@media(max-width:860px){.rgrid{grid-template-columns:minmax(0,1fr)}}
-</style>
 <section class="view" id="v-recurrentes" hidden>
-  <div class="band"><div class="wrap">
-    <div class="ph"><h1>Opérations récurrentes</h1><button class="btn" data-act="rec-new" type="button">+ Nouvelle opération récurrente</button></div>
-    <p class="hint" style="margin:-4px 0 16px">Salaire, loyer, abonnements, crédits, virements vers l’épargne… Elles s’ajoutent toutes seules à vos opérations le jour prévu (dès que vous ouvrez l’appli), et servent à calculer vos prévisions.</p>
-    <div class="kpis k4 on-bg" id="rc-sum"></div>
-    <div class="rgrid" style="margin-top:20px">
+  <div class="page">
+    <div class="ph"><h1>Opérations récurrentes</h1><button class="btn" data-act="rec-new" type="button">+ Nouvelle récurrente</button></div>
+    <p class="hint" style="margin:-.3rem 0 1.1rem">Salaire, loyer, abonnements, crédits, virements vers l’épargne… Elles s’ajoutent toutes seules à vos opérations le jour prévu (dès que vous ouvrez l’appli) et servent à calculer vos prévisions.</p>
+    <div class="kpis k4" id="rc-sum"></div>
+    <div class="rgrid" style="margin-top:1.25rem">
       <div class="panel" id="rc-list"></div>
-      <div class="panel"><h2 style="margin-bottom:10px">Prochaines échéances</h2><div id="rc-up"></div></div>
+      <div class="panel"><h2 style="margin-bottom:.7rem">Prochaines échéances</h2><div id="rc-up"></div></div>
     </div>
-  </div></div>
+  </div>
 </section>
 
-<style>
-.mnav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.mnav b{font-size:20px;min-width:9.5em;text-align:center}
-.meter{height:22px;border-radius:5px;background:var(--soft);overflow:hidden;display:flex;margin:12px 0 8px}
-.meter i{display:block;height:100%}
-.brow{display:grid;grid-template-columns:minmax(8em,13em) minmax(0,1fr) 8.5em 7em;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
-.brow:first-child{border-top:0}
-.brow .nm{border:0;background:none;color:inherit;font:600 16px Overpass,system-ui,sans-serif;text-align:left;padding:6px 0;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}
-.brow input{min-height:38px;text-align:right}
-.brow .bv{border:0;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer;padding:4px 0}
-.brow .bv small{display:block;font-weight:400;font-size:13px;color:var(--mute)}
-.mhead{display:flex;justify-content:space-between;gap:10px;width:100%;border:0;background:none;color:inherit;font:inherit;padding:2px;cursor:pointer;border-radius:6px}
-.mhead:hover{background:var(--soft)}
-@media(max-width:640px){.brow{grid-template-columns:minmax(0,1fr) 7em}.brow .bt{grid-column:1/-1;order:3}.brow .bv{grid-column:1/-1;order:4;text-align:left}}
-</style>
 <section class="view" id="v-budget" hidden>
-  <div class="band"><div class="wrap">
+  <div class="page">
     <div class="ph"><h1>Budget et prévisions</h1>
-      <div class="mnav"><button class="btn sm ghost" data-act="bm-prev" type="button" aria-label="Mois précédent">‹</button><b id="bm-label"></b><button class="btn sm ghost" data-act="bm-next" type="button" aria-label="Mois suivant">›</button></div>
+      <div class="mnav"><button class="btn sm ghost icon" data-act="bm-prev" type="button" aria-label="Mois précédent"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button><b id="bm-label" aria-live="polite"></b><button class="btn sm ghost icon" data-act="bm-next" type="button" aria-label="Mois suivant"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div>
     </div>
-    <div class="grid2" style="margin-top:16px">
+    <div class="grid2" style="margin-top:1rem">
       <div class="panel" id="b-sum"></div>
-      <div class="panel"><h2 style="margin-bottom:6px">Combien mettre de côté ?</h2><div id="b-plan"></div></div>
+      <div class="panel"><h2 style="margin-bottom:.4rem">Combien mettre de côté ?</h2><div id="b-plan"></div></div>
     </div>
-    <div class="grid2" style="margin-top:20px">
-      <div class="panel"><div class="ph"><h2>Par catégorie</h2><button class="btn sm ghost" data-act="cat-new" type="button">+ Catégorie</button></div><p class="hint" style="margin:-4px 0 10px">Tapez dans la case de droite le maximum que vous voulez dépenser par mois. Cliquez sur un montant pour voir les opérations, sur un nom pour le modifier.</p><div id="b-cats"></div></div>
-      <div class="panel"><div class="ph"><h2>Revenus et dépenses, 6 mois</h2></div><div id="b-6m"></div><h2 style="margin-top:26px;font-size:18px">Catégories de revenus</h2><div id="b-rev"></div></div>
+    <div class="grid2" style="margin-top:1.25rem">
+      <div class="panel"><div class="ph"><h2>Par catégorie</h2><button class="btn sm ghost" data-act="cat-new" type="button">+ Catégorie</button></div><p class="hint" style="margin:-.3rem 0 .7rem">Dans la case de droite, tapez le maximum que vous voulez dépenser par mois. Touchez un montant pour voir les opérations, un nom pour le modifier.</p><div id="b-cats"></div></div>
+      <div class="panel"><div class="ph"><h2>Revenus et dépenses sur 6 mois</h2></div><div id="b-6m"></div><h2 style="margin:1.6rem 0 .4rem;font-size:1.05rem">Catégories de revenus</h2><div id="b-rev"></div></div>
     </div>
-  </div></div>
+  </div>
 </section>
 
-<style>
-.steps{margin:0;padding-left:1.3em;display:grid;gap:12px}
-.drop{border:2px dashed var(--line);display:grid;gap:12px;justify-items:start;align-content:center;min-height:200px}
-.drop.over{border-color:var(--brown);background:var(--soft)}
-.map{display:grid;grid-template-columns:repeat(auto-fit,minmax(14em,1fr));gap:12px 16px;margin-bottom:14px}
-.map .chk{grid-column:1/-1}
-</style>
 <section class="view" id="v-importer" hidden>
-  <div class="band"><div class="wrap" id="imp"></div></div>
+  <div class="page" id="imp"></div>
 </section>
 
-<style>
-.radd{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;margin:12px 0}
-.rules{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;max-height:260px;overflow:auto}
-.rule{display:inline-flex;align-items:center;gap:6px;padding:2px 2px 2px 10px;border-radius:99px;background:var(--soft);font-size:14px}
-.rule .ib{width:32px;height:32px}
-.btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.danger-zone{border-color:color-mix(in srgb,var(--neg) 45%,var(--line))}
-.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:10px 0 0;font-size:15px}
-.kv dt{color:var(--mute)}.kv dd{margin:0;font-weight:600}
-@media(max-width:520px){.radd{grid-template-columns:minmax(0,1fr)}}
-</style>
 <section class="view" id="v-reglages" hidden>
-  <div class="band"><div class="wrap">
-    <h1 style="margin-bottom:20px">Réglages</h1>
+  <div class="page">
+    <h1 style="margin-bottom:1.25rem">Réglages</h1>
     <div class="grid2">
-      <div class="panel"><h2>Sécurité</h2><dl class="kv" id="sec-kv"></dl>
-        <div class="frow" style="margin-top:14px"><label for="r-autolock">Verrouiller automatiquement après</label><select id="r-autolock"><option value="1">1 minute sans utilisation</option><option value="5">5 minutes sans utilisation</option><option value="15">15 minutes sans utilisation</option><option value="30">30 minutes sans utilisation</option></select></div>
-        <div class="btns" style="margin-top:14px"><button class="btn sm" data-act="pw-change" type="button">Changer le mot de passe</button><button class="btn sm ghost" data-act="mfa-reset" type="button">Changer d’appli de code</button><button class="btn sm ghost" data-act="rc-new" type="button">Nouveau code de secours</button></div>
+      <div class="panel"><h2>🎨 Apparence</h2>
+        <div class="uigrid">
+          <div><p class="lab" id="lab-theme">Couleurs</p><div class="seg" role="radiogroup" aria-labelledby="lab-theme"><label><input type="radio" name="ui-theme" value="auto"><span>Automatique</span></label><label><input type="radio" name="ui-theme" value="light"><span>☀️ Clair</span></label><label><input type="radio" name="ui-theme" value="dark"><span>🌙 Sombre</span></label></div><p class="hint">« Automatique » suit le réglage de votre téléphone ou ordinateur.</p></div>
+          <div><p class="lab" id="lab-size">Taille du texte</p><div class="seg" role="radiogroup" aria-labelledby="lab-size"><label><input type="radio" name="ui-size" value="n"><span>Normale</span></label><label><input type="radio" name="ui-size" value="l"><span style="font-size:1.1em">Grande</span></label><label><input type="radio" name="ui-size" value="xl"><span style="font-size:1.22em">Très grande</span></label></div></div>
+        </div>
+      </div>
+      <div class="panel"><h2>🔒 Sécurité</h2><dl class="kv" id="sec-kv"></dl>
+        <div class="frow" style="margin-top:.9rem"><label for="r-autolock">Verrouiller automatiquement après</label><select id="r-autolock"><option value="1">1 minute sans utilisation</option><option value="5">5 minutes sans utilisation</option><option value="15">15 minutes sans utilisation</option><option value="30">30 minutes sans utilisation</option></select></div>
+        <div class="btns" style="margin-top:.9rem"><button class="btn sm" data-act="pw-change" type="button">Changer le mot de passe</button><button class="btn sm ghost" data-act="mfa-reset" type="button">Changer d’appli de code</button><button class="btn sm ghost" data-act="rc-new" type="button">Nouveau code de secours</button></div>
         <p class="hint">Vos données sont chiffrées (AES-256) avec une clé tirée de votre mot de passe. Personne, pas même le créateur de l’appli, ne peut les lire sans lui.</p>
       </div>
-      <div class="panel"><h2>Transférer et sauvegarder</h2>
+    </div>
+    <div class="grid2" style="margin-top:1.25rem">
+      <div class="panel"><h2>📲 Transférer et sauvegarder</h2>
         <p class="hint">Le fichier chiffré contient tout (comptes, opérations, réglages). Sans votre mot de passe, il est illisible.</p>
-        <ol class="steps" style="margin-top:10px;font-size:15px"><li>Sur l’appareil à jour, cliquez sur <b>Télécharger le fichier chiffré</b>.</li><li>Envoyez-le sur l’autre appareil (Google Drive, câble USB, e-mail à vous-même).</li><li>Sur l’autre appareil : Réglages → <b>Importer un fichier chiffré</b>.</li></ol>
-        <div class="btns" style="margin-top:14px"><button class="btn sm" data-act="vault-export" type="button">Télécharger le fichier chiffré</button><label class="btn sm ghost" for="f-vault">Importer un fichier chiffré</label><input type="file" id="f-vault" accept=".json,application/json" class="vh"></div>
+        <ol class="steps" style="margin-top:.8rem;font-size:.95rem"><li>Sur l’appareil à jour, touchez <b>Télécharger le fichier chiffré</b>.</li><li>Envoyez-le sur l’autre appareil (Google Drive, câble USB, e-mail à vous-même).</li><li>Sur l’autre appareil : Réglages → <b>Importer un fichier chiffré</b>.</li></ol>
+        <div class="btns" style="margin-top:.9rem"><button class="btn sm" data-act="vault-export" type="button">Télécharger le fichier chiffré</button><label class="btn sm ghost" for="f-vault">Importer un fichier chiffré</label><input type="file" id="f-vault" accept=".json,application/json" class="vh"></div>
         <p class="hint" id="last-export"></p>
       </div>
+      <div class="panel"><div class="ph"><h2>🏦 Mes comptes bancaires</h2><button class="btn sm" data-act="acc-new" type="button">+ Ajouter</button></div><div id="r-accs"></div><p class="hint">Le « solde de départ » est l’argent présent sur le compte le jour où vous commencez à le suivre ici. Choisissez le type « Livret / épargne » pour vos comptes d’épargne : les virements vers eux comptent comme de l’argent mis de côté.</p></div>
     </div>
-    <div class="grid2" style="margin-top:20px">
-      <div class="panel"><div class="ph"><h2>Mes comptes bancaires</h2><button class="btn sm" data-act="acc-new" type="button">+ Ajouter un compte</button></div><div id="r-accs"></div><p class="hint">Le « solde de départ » est l'argent présent sur le compte le jour où vous commencez à le suivre ici. Choisissez le type « Livret / épargne » pour vos comptes d’épargne : les virements vers eux comptent comme de l’argent mis de côté.</p></div>
-      <div class="panel"><h2>Tri automatique des opérations</h2><p class="hint">Quand un libellé contient ce mot, l'opération est rangée dans la catégorie choisie. Très utile pour l'import de relevés.</p>
+    <div class="grid2" style="margin-top:1.25rem">
+      <div class="panel"><h2>🏷️ Tri automatique des opérations</h2><p class="hint">Quand un libellé contient ce mot, l’opération est rangée dans la catégorie choisie. Très utile pour l’import de relevés.</p>
         <div class="radd"><input id="r-kw" placeholder="Mot du libellé, ex. CARREFOUR" aria-label="Mot-clé"><select id="r-cat" aria-label="Catégorie"></select><button class="btn sm" data-act="rule-add" type="button">Ajouter</button></div>
         <div class="rules" id="r-rules"></div>
         <button class="btn sm ghost" data-act="rules-apply" type="button">Ranger à nouveau les opérations « Divers »</button>
       </div>
-    </div>
-    <div class="grid2" style="margin-top:20px">
-      <div class="panel"><h2>Autres fichiers</h2>
-        <div class="btns" style="margin-top:12px"><label class="btn sm ghost" for="f-legacy">Importer la sauvegarde de l’ancienne appli</label><input type="file" id="f-legacy" accept=".json,application/json" class="vh"><button class="btn sm ghost" data-act="exp-csv" type="button">Exporter les opérations (CSV)</button></div>
+      <div class="panel"><h2>📁 Autres fichiers</h2>
+        <div class="btns" style="margin-top:.8rem"><label class="btn sm ghost" for="f-legacy">Importer la sauvegarde de l’ancienne appli</label><input type="file" id="f-legacy" accept=".json,application/json" class="vh"><button class="btn sm ghost" data-act="exp-csv" type="button">Exporter les opérations (CSV)</button></div>
         <p class="hint">Attention : le fichier CSV n’est <b>pas chiffré</b> (il s’ouvre dans Excel). Ne le laissez pas traîner.</p>
-        <div id="inst" hidden style="margin-top:14px"><button class="btn sm" data-act="install" type="button">Installer l’appli sur cet appareil</button></div>
-      </div>
-      <div class="panel danger-zone"><h2>Zone sensible</h2>
-        <p class="hint">« Vider mes données » garde votre accès mais efface comptes et opérations. « Supprimer l’appli de cet appareil » efface tout, accès compris : gardez un fichier chiffré avant.</p>
-        <div class="btns" style="margin-top:12px"><button class="btn sm ghost danger" data-act="wipe" type="button">Vider mes données</button><button class="btn sm ghost danger" data-act="destroy" type="button">Supprimer l’appli de cet appareil</button></div>
-        <p class="hint" style="margin-top:14px" id="ver"></p>
+        <div id="inst" hidden style="margin-top:.9rem"><button class="btn sm" data-act="install" type="button">Installer l’appli sur cet appareil</button></div>
       </div>
     </div>
-  </div></div>
+    <div class="panel danger-zone" style="margin-top:1.25rem"><h2>⚠️ Zone sensible</h2>
+      <p class="hint">« Vider mes données » garde votre accès mais efface comptes et opérations. « Supprimer l’appli de cet appareil » efface tout, accès compris : gardez un fichier chiffré avant.</p>
+      <div class="btns" style="margin-top:.8rem"><button class="btn sm ghost danger" data-act="wipe" type="button">Vider mes données</button><button class="btn sm ghost danger" data-act="destroy" type="button">Supprimer l’appli de cet appareil</button></div>
+      <p class="hint" style="margin-top:.9rem" id="ver"></p>
+    </div>
+  </div>
 </section>
 </main>
 
-<style>
-.modal{position:fixed;inset:0;z-index:50;background:color-mix(in srgb,#000 45%,transparent);display:grid;place-items:center;padding:16px}
-.sheet{background:var(--panel);color:var(--ink);border-radius:14px;width:min(580px,100%);max-height:calc(100svh - 32px);overflow:auto;padding:22px clamp(16px,3vw,26px);display:grid;gap:14px;box-shadow:0 10px 30px rgb(0 0 0/.25)}
-.mbody{display:grid;gap:12px}
-.mfoot{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
-.seg{display:flex;flex-wrap:wrap;gap:6px}
-.seg label{flex:1 1 auto}
-.seg input{position:absolute;opacity:0;width:1px;height:1px}
-.seg span{display:flex;align-items:center;justify-content:center;min-height:44px;padding:0 12px;border:1.5px solid var(--line);border-radius:8px;font-weight:600;cursor:pointer;text-align:center}
-.seg input:checked+span{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.seg input:focus-visible+span{outline:3px solid var(--brown);outline-offset:2px}
-.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.repbox{border:1.5px dashed var(--line);border-radius:10px;padding:12px;display:grid;gap:12px}
-.toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;background:var(--ink);color:var(--bg);border-radius:10px;padding:8px 8px 8px 16px;display:flex;gap:12px;align-items:center;max-width:calc(100% - 32px);box-shadow:0 6px 20px rgb(0 0 0/.25)}
-.toast button{background:none;border:1.5px solid var(--bg);color:var(--bg);border-radius:7px;min-height:38px;padding:0 12px;font:600 15px Overpass,system-ui,sans-serif;cursor:pointer}
-@media(max-width:460px){.two{grid-template-columns:minmax(0,1fr)}}
-</style>
-<div class="modal" id="modal" hidden>
-  <form class="sheet" id="mform" novalidate role="dialog" aria-modal="true" aria-labelledby="mtitle">
-    <h2 id="mtitle"></h2>
-    <div class="mbody" id="mbody"></div>
-    <p class="err" id="merr" role="alert"></p>
-    <div class="mfoot"><button type="button" class="btn ghost" data-act="m-close">Annuler</button><button type="submit" class="btn" id="mok">Enregistrer</button></div>
-  </form>
-</div>
+  <nav class="tabbar" aria-label="Navigation principale">
+    <a href="#accueil" data-nav="accueil"><span class="ti"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7M6 9.5V20h12V9.5"/></svg></span><span class="tl">Accueil</span></a>
+    <a href="#operations" data-nav="operations"><span class="ti"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></span><span class="tl">Opérations</span></a>
+    <button class="fab" data-act="op-new" type="button" aria-label="Ajouter une opération"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <a href="#budget" data-nav="budget"><span class="ti"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 13.5A8.5 8.5 0 1 1 10.5 3.5v10z"/><path d="M14 3.2a8.5 8.5 0 0 1 6.8 6.8H14z"/></svg></span><span class="tl">Budget</span></a>
+    <button class="tb" data-act="more" type="button" id="more-btn" aria-expanded="false" aria-controls="more"><span class="ti"><svg class="i f" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></span><span class="tl">Plus</span></button>
+  </nav>
+  <div class="more" id="more" hidden>
+    <div class="moresheet" role="dialog" aria-modal="true" aria-label="Plus de sections">
+      <div class="grab" aria-hidden="true"></div>
+      <a href="#recurrentes" data-nav="recurrentes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2.5 20 5.5l-3 3M4 11.5V10a4.5 4.5 0 0 1 4.5-4.5H20M7 21.5l-3-3 3-3M20 12.5V14a4.5 4.5 0 0 1-4.5 4.5H4"/></svg>Opérations récurrentes</a>
+      <a href="#importer" data-nav="importer"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>Importer un relevé</a>
+      <a href="#reglages" data-nav="reglages"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>Réglages</a>
+      <button type="button" data-act="lock"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>Verrouiller l’appli</button>
+    </div>
+  </div>
+
+  <div class="modal" id="modal" hidden>
+    <form class="sheet" id="mform" novalidate role="dialog" aria-modal="true" aria-labelledby="mtitle">
+      <h2 id="mtitle"></h2>
+      <div class="mbody" id="mbody"></div>
+      <p class="err" id="merr" role="alert"></p>
+      <div class="mfoot"><button type="button" class="btn line" data-act="m-close">Annuler</button><button type="submit" class="btn" id="mok">Enregistrer</button></div>
+    </form>
+  </div>
 </div>
 <div class="toast" id="toast" hidden role="status"><span id="tmsg"></span><button type="button" id="tundo">Annuler</button></div>
 

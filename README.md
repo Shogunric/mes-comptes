@@ -14,9 +14,19 @@ Réglages → « Télécharger le fichier chiffré », puis sur l'autre appareil
 
 ## Contenu
 
-- `index.html` : écrans et mise en page
+- `index.html` : écrans et mise en page propres à l’appli
+- `base.css` : style commun « Doux et nature » (couleurs, boutons, mode sombre, barre du bas sur téléphone)
+- `ui.js` : réglages d’apparence (mode clair/sombre, taille du texte), appliqués dès l’ouverture
 - `app.js` : logique, chiffrement, code horaire
 - `sw.js` : fonctionnement hors ligne
 - `manifest.webmanifest`, `icons/` : installation comme application
 - `vendor/qrcode.js` : génération du QR code (bibliothèque MIT de Kazuhiko Arase)
-- `fonts/` : police Overpass (licence SIL Open Font License)
+- `fonts/` : police DM Sans (licence SIL Open Font License)
+
+## Nouveautés 1.2.0
+
+- Nouveau look « Doux et nature » : beige, vert sauge, bleu ciel, terracotta et moutarde, police DM Sans, cartes arrondies, nouvelles icônes.
+- Mode sombre et taille du texte réglables (Réglages → Apparence), ou bouton lune/soleil en haut.
+- Sur téléphone : barre de navigation en bas avec un gros bouton « + » au centre ; les fenêtres s’ouvrent depuis le bas de l’écran.
+- Accessibilité : boutons plus grands (44 px minimum), contrastes vérifiés, contour bien visible au clavier, lien « Aller au contenu ».
+- Les données et le chiffrement ne changent pas : le coffre existant s’ouvre avec le même identifiant, le même mot de passe et le même code.
