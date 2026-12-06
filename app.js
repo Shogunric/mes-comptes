@@ -1,7 +1,7 @@
 /* Mes comptes — appli locale chiffrée. Les données ne quittent jamais l'appareil. */
 'use strict';
 {
-const APPV='1.2.0';
+const APPV='1.3.0';
 /* ================= outils ================= */
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -173,27 +173,58 @@ const guessCat=(label,amt)=>ruleCat(label)||(amt>=0?'autres_rev':'divers');
 /* ================= calculs ================= */
 function balances(upTo){const b={};S.accounts.forEach(a=>b[a.id]=a.initial||0);S.ops.forEach(o=>{if(o.acc in b&&(!upTo||o.date<=upTo))b[o.acc]+=o.amount});return b}
 const sumB=b=>Object.values(b).reduce((t,v)=>t+v,0);
-function monthStats(m){let rev=0,dep=0;const byCat={};S.ops.forEach(o=>{if(ym(o.date)!==m)return;const k=kindOf(o.cat);if(k==='int')return;if(o.amount>=0)rev+=o.amount;else dep-=o.amount;if(k==='dep')byCat[o.cat]=(byCat[o.cat]||0)-o.amount});return{rev,dep,byCat}}
+/* Réalisé = opérations datées jusqu'à aujourd'hui. Prévu = opérations notées à l'avance (date future). */
+function monthStats(m){const t=today();let rev=0,dep=0,pRev=0,pDep=0;const byCat={},pByCat={};S.ops.forEach(o=>{if(ym(o.date)!==m)return;const k=kindOf(o.cat);if(k==='int')return;const fut=o.date>t;if(o.amount>=0){if(fut)pRev+=o.amount;else rev+=o.amount}else{if(fut)pDep-=o.amount;else dep-=o.amount}if(k==='dep'){const B=fut?pByCat:byCat;B[o.cat]=(B[o.cat]||0)-o.amount}});return{rev,dep,byCat,pRev,pDep,pByCat}}
 function isRecLike(o){if(o.rec)return true;return S.recs.some(r=>r.active&&r.type!=='vir'&&r.acc===o.acc&&r.cat===o.cat&&Math.abs(Math.abs(o.amount)-r.amount)<=Math.max(1,r.amount*0.02))}
-function varSpent(m){let s=0;S.ops.forEach(o=>{if(ym(o.date)!==m||o.amount>=0||kindOf(o.cat)==='int'||isRecLike(o))return;s-=o.amount});return s}
-function varAvg(){
+/* dépenses courantes (hors récurrentes et virements) d'un mois, pour un compte ou tous ; part : 'real' (passées), 'plan' (prévues), 'all' */
+function varSpentP(m,acc,part){const t=today();let s=0;S.ops.forEach(o=>{if(ym(o.date)!==m||o.amount>=0||kindOf(o.cat)==='int'||(acc!=null&&o.acc!==acc))return;if(part==='real'&&o.date>t)return;if(part==='plan'&&o.date<=t)return;if(isRecLike(o))return;s-=o.amount});return s}
+const varSpent=(m,acc)=>varSpentP(m,acc,'all');
+const mainAcc=()=>(S.accounts.find(a=>a.type==='courant')||S.accounts[0]||{}).id;
+function varAvg(acc){
   const cur=ym(today()),first=S.ops.reduce((mn,o)=>o.date<mn?o.date:mn,'9999-99-99');
   const ms=[1,2,3].map(k=>addM(cur,-k)).filter(m=>first<=m+'-05');
-  if(ms.length)return{v:ms.reduce((s,m)=>s+varSpent(m),0)/ms.length,how:ms.length>1?'moyenne de vos '+ms.length+' derniers mois':'votre dernier mois'};
+  if(ms.length)return{v:ms.reduce((s,m)=>s+varSpent(m,acc),0)/ms.length,how:ms.length>1?'moyenne de vos '+ms.length+' derniers mois':'votre dernier mois'};
+  if(acc!=null&&acc!==mainAcc())return{v:0,how:'d’après vos budgets'};
   const rm={};S.recs.forEach(r=>{if(r.active&&r.type==='dep')rm[r.cat]=(rm[r.cat]||0)+r.amount/r.every});
   return{v:S.cats.filter(c=>c.kind==='dep').reduce((s,c)=>s+Math.max(0,(+c.budget||0)-(rm[c.id]||0)),0),how:'d’après vos budgets'};
 }
+/* reste probable de dépenses courantes sur un mois : moyenne habituelle − déjà dépensé − déjà prévu (jamais négatif) */
+function varLeftFor(m,acc){
+  if(acc==null&&S.accounts.length){const r={avg:0,spent:0,planned:0,left:0,how:varAvg().how};S.accounts.forEach(a=>{const x=varLeftFor(m,a.id);r.avg+=x.avg;r.spent+=x.spent;r.planned+=x.planned;r.left+=x.left});return r}
+  const avg=varAvg(acc),spent=m===ym(today())?varSpentP(m,acc,'real'):0,planned=varSpentP(m,acc,'plan');return{avg:avg.v,how:avg.how,spent,planned,left:Math.max(0,avg.v-spent-planned)}}
 function recMonthly(){const cur=ym(today());let inc=0,fix=0,cred=0,sav=0;S.recs.forEach(r=>{if(!r.active||(r.end&&r.end<cur))return;const v=r.amount/r.every;if(r.type==='rev')inc+=v;else if(r.type==='dep'){fix+=v;if(r.credit)cred+=v}else if(accType(r.to)==='livret'&&accType(r.acc)!=='livret')sav+=v});return{inc,fix,cred,sav}}
-function plan(){
-  const t=today(),cur=ym(t),eom=lastDay(cur),R=recMonthly(),Va=varAvg(),ms=monthStats(cur),up=upcoming(t,eom);
-  let upIn=0,upOut=0,savUp=0;up.forEach(x=>{if(x.r.type==='rev')upIn+=x.r.amount;else if(x.r.type==='dep')upOut+=x.r.amount;else if(accType(x.r.to)==='livret'&&accType(x.r.acc)!=='livret')savUp+=x.r.amount});
-  const varLeft=Math.max(0,Va.v-varSpent(cur)),endMonth=ms.rev+upIn-ms.dep-upOut-varLeft;
-  const savDone=S.ops.filter(o=>ym(o.date)===cur&&o.cat==='virement'&&o.amount>0&&accType(o.acc)==='livret'&&!(o.link&&S.ops.some(p=>p.link===o.link&&p.id!==o.id&&accType(p.acc)==='livret'))).reduce((s,o)=>s+o.amount,0);
-  return{R,V:Va,ms,upIn,upOut,varLeft,endMonth,saved:savDone+savUp,capacity:R.inc-R.fix-Va.v};
+const recLabel=r=>r.label||(r.type==='vir'?'Virement vers '+accName(r.to):catName(r.cat));
+/* tout ce qui va encore bouger sur un compte (ou tous) entre demain et une date : récurrentes + opérations prévues */
+function futureEvents(acc,toDate){
+  const t=today(),ev=[];
+  upcoming(t,toDate).forEach(x=>{const v=recSign(x.r,acc);if(acc==null&&x.r.type==='vir'){ev.push({d:x.d,label:recLabel(x.r),sub:accName(x.r.acc)+' → '+accName(x.r.to),v:0,amt:x.r.amount,vir:true,kind:'rec',cat:'virement'});return}if(Math.abs(v)>0.004)ev.push({d:x.d,label:recLabel(x.r),sub:x.r.type==='vir'?accName(x.r.acc)+' → '+accName(x.r.to):accName(x.r.acc),v,kind:'rec',cat:x.r.type==='vir'?'virement':x.r.cat})});
+  S.ops.forEach(o=>{if(o.date<=t||o.date>toDate||(acc!=null&&o.acc!==acc))return;
+    if(acc==null&&o.link){if(o.amount>0)return;const p=S.ops.find(q=>q.link===o.link&&q.id!==o.id);ev.push({d:o.date,label:o.label,sub:accName(o.acc)+' → '+(p?accName(p.acc):'?'),v:0,amt:-o.amount,vir:true,kind:'plan',id:o.id,cat:o.cat});return}
+    ev.push({d:o.date,label:o.label,sub:accName(o.acc),v:o.amount,kind:'plan',id:o.id,cat:o.cat})});
+  return ev.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);
 }
-function projection(){
-  const t=today(),cur=ym(t),Vv=varAvg().v,end=lastDay(addM(cur,5)),up=upcoming(t,end);let bal=sumB(balances(t)),varLeft=Math.max(0,Vv-varSpent(cur));const out=[];
-  for(let k=0;k<6;k++){const m=addM(cur,k);up.forEach(x=>{if(ym(x.d)===m)bal+=recSign(x.r)});bal-=k===0?varLeft:Vv;out.push({m,v:bal,f:true})}
+/* prévision jusqu'à la fin du mois en cours, avec le point le plus bas (dépenses courantes réparties jour par jour) */
+function fcMonth(acc){
+  const t=today(),cur=ym(t),eom=lastDay(cur),b=balances(t),start=acc==null?sumB(b):(b[acc]||0);
+  const ev=futureEvents(acc,eom),vl=varLeftFor(cur,acc);let inn=0,out=0;ev.forEach(e=>{if(e.v>0)inn+=e.v;else out+=e.v});
+  const days=+eom.slice(8)-(+t.slice(8))+1,daily=vl.left/days;let bal=start,min=start,minD=t;
+  for(let i=0;i<days;i++){const d=addDays(t,i);ev.forEach(e=>{if(e.d===d)bal+=e.v});bal-=daily;if(bal<min-0.004){min=bal;minD=d}}
+  return{acc,start,ev,inn,out,vl,end:start+inn+out-vl.left,min,minD,eom};
+}
+function plan(){
+  const t=today(),cur=ym(t),eom=lastDay(cur),R=recMonthly(),Va=varAvg(),ms=monthStats(cur),up=upcoming(t,eom),vl=varLeftFor(cur,null);
+  let upIn=0,upOut=0,savUp=0;up.forEach(x=>{if(x.r.type==='rev')upIn+=x.r.amount;else if(x.r.type==='dep')upOut+=x.r.amount;else if(accType(x.r.to)==='livret'&&accType(x.r.acc)!=='livret')savUp+=x.r.amount});
+  const endMonth=ms.rev+upIn+ms.pRev-ms.dep-upOut-ms.pDep-vl.left;
+  const savDone=S.ops.filter(o=>ym(o.date)===cur&&o.cat==='virement'&&o.amount>0&&accType(o.acc)==='livret'&&!(o.link&&S.ops.some(p=>p.link===o.link&&p.id!==o.id&&accType(p.acc)==='livret'))).reduce((s,o)=>s+o.amount,0);
+  return{R,V:Va,ms,upIn,upOut,plIn:ms.pRev,plOut:ms.pDep,vl,varLeft:vl.left,endMonth,saved:savDone+savUp,capacity:R.inc-R.fix-Va.v};
+}
+/* courbe : 6 mois de prévision pour un compte (ou tous) */
+function projection(acc){
+  const t=today(),cur=ym(t),end=lastDay(addM(cur,5)),up=upcoming(t,end),b=balances(t);let bal=acc==null?sumB(b):(b[acc]||0);const out=[];
+  for(let k=0;k<6;k++){const m=addM(cur,k);
+    up.forEach(x=>{if(ym(x.d)===m)bal+=recSign(x.r,acc)});
+    S.ops.forEach(o=>{if(o.date>t&&ym(o.date)===m&&(acc==null||o.acc===acc))bal+=o.amount});
+    bal-=varLeftFor(m,acc).left;out.push({m,v:bal,f:true})}
   return out;
 }
 
@@ -369,8 +400,8 @@ async function lock(reason){
   clearDom();gLogin(reason||'');
 }
 function clearDom(){
-  S=null;dataKey=null;CM={};imp=null;histData=[];geo=null;closeModal();setMore(false);$('#toast').hidden=true;document.title='Mes comptes';
-  ['h-hello','h-total','h-sub','h-kpis','a-accs','a-plan','a-cats','a-up','a-last','o-tot','o-list','o-acc','o-cat','o-m','rc-sum','rc-list','rc-up','b-sum','b-plan','b-cats','b-6m','b-rev','imp','r-accs','r-rules','sec-kv','s-hist','last-export'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=''});
+  S=null;dataKey=null;CM={};imp=null;histData=[];geo=null;HACC=null;closeModal();setMore(false);$('#toast').hidden=true;document.title='Mes comptes';
+  ['h-hello','h-accsel','h-total','h-sub','h-kpis','a-accs','a-plan','a-cats','a-up','a-last','o-tot','o-list','o-acc','o-cat','o-m','rc-sum','rc-list','rc-up','b-sum','b-plan','b-cats','b-6m','b-rev','imp','r-accs','r-rules','sec-kv','s-hist','last-export'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=''});
   $('#o-q').value='';Object.assign(F,{q:'',acc:'',cat:'',m:'',n:100});
 }
 ['pointerdown','keydown','wheel','touchstart'].forEach(ev=>addEventListener(ev,()=>{lastAct=Date.now()},{passive:true}));
@@ -382,7 +413,7 @@ let undoFn=null,toastT=null;
 function toast(msg,undo){$('#tmsg').textContent=msg;undoFn=undo||null;$('#tundo').hidden=!undo;$('#toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{$('#toast').hidden=true;undoFn=null},7000)}
 function commit(msg,fn,silent){const prev=JSON.stringify(S);fn();CM=catMap();render();save();if(msg)toast(msg,silent?null:()=>{if(!S)return;S=JSON.parse(prev);CM=catMap();render();save();toast('Modification annulée')})}
 let mOk=null,mLast=null;
-function openModal(title,body,ok,okLabel,danger){mLast=document.activeElement;$('#mtitle').textContent=title;$('#mbody').innerHTML=body;$('#merr').textContent='';const b=$('#mok');b.textContent=okLabel||'Enregistrer';b.className='btn'+(danger?' danger':'');b.disabled=false;mOk=ok;$('#modal').hidden=false;setTimeout(()=>{if($('#mform').contains(document.activeElement))return;($('#mbody input:not([type=radio]):not([type=checkbox]):not([disabled]),#mbody select')||b).focus()},30)}
+function openModal(title,body,ok,okLabel,danger,info){mLast=document.activeElement;const cb=$('#mform [data-act="m-close"]');if(cb)cb.hidden=!!info;$('#mtitle').textContent=title;$('#mbody').innerHTML=body;$('#merr').textContent='';const b=$('#mok');b.textContent=okLabel||'Enregistrer';b.className='btn'+(danger?' danger':'');b.disabled=false;mOk=ok;$('#modal').hidden=false;setTimeout(()=>{if($('#mform').contains(document.activeElement))return;($('#mbody input:not([type=radio]):not([type=checkbox]):not([disabled]),#mbody select')||b).focus()},30)}
 function closeModal(){$('#modal').hidden=true;mOk=null;$('#mbody').innerHTML='';if(mLast&&mLast.focus&&document.contains(mLast))mLast.focus()}
 function ask(title,text,okLabel,fn){openModal(title,'<p style="margin:0">'+text+'</p>',()=>{fn()},okLabel,true)}
 const val=id=>{const e=document.getElementById(id);return e?e.value:''};
@@ -422,41 +453,75 @@ function opRows(L,full){
   let h='<ul class="olist">',last='';const multi=S.accounts.length>1;
   L.forEach(o=>{if(o.date!==last){last=o.date;h+='<li class="oday">'+dayLabel(o.date)+'</li>'}
     const meta=[catName(o.cat)];if(full||multi)meta.push(accName(o.acc));
-    h+='<li class="orow"><button class="omain" type="button" data-act="op-edit" data-id="'+esc(o.id)+'" title="Modifier">'+catIco(o.cat)+'<span class="otx"><b>'+esc(o.label)+'</b><small>'+(o.rec?'<span class="chip rec">'+ICON_R+' auto</span> ':'')+esc(meta.join(' · '))+'</small>'+(o.note?'<small class="note">'+esc(o.note)+'</small>':'')+'</span><span class="num '+cls(o.amount)+'">'+sgn(o.amount)+'</span></button><button class="ib" type="button" data-act="op-del" data-id="'+esc(o.id)+'" aria-label="Supprimer « '+esc(o.label)+' »" title="Supprimer">'+ICON_D+'</button></li>'});
+    h+='<li class="orow"><button class="omain" type="button" data-act="op-edit" data-id="'+esc(o.id)+'" title="Modifier">'+catIco(o.cat)+'<span class="otx"><b>'+esc(o.label)+'</b><small>'+(o.date>today()?'<span class="chip plan">📌 prévue</span> ':'')+(o.rec?'<span class="chip rec">'+ICON_R+' auto</span> ':'')+esc(meta.join(' · '))+'</small>'+(o.note?'<small class="note">'+esc(o.note)+'</small>':'')+'</span><span class="num '+cls(o.amount)+'">'+sgn(o.amount)+'</span></button><button class="ib" type="button" data-act="op-del" data-id="'+esc(o.id)+'" aria-label="Supprimer « '+esc(o.label)+' »" title="Supprimer">'+ICON_D+'</button></li>'});
   return h+'</ul>';
 }
-function upRows(L,max){
-  return L.length?L.slice(0,max).map(x=>{const v=recSign(x.r);return '<div class="uprow">'+badge(x.d)+'<span><span class="vh">'+frD(x.d)+' : </span>'+esc(x.r.label||(x.r.type==='vir'?'Virement vers '+accName(x.r.to):catName(x.r.cat)))+'<small>'+esc(x.r.type==='vir'?accName(x.r.acc)+' → '+accName(x.r.to):accName(x.r.acc))+'</small></span><span class="num '+cls(v)+'">'+(x.r.type==='vir'?eur(x.r.amount):sgn(v))+'</span></div>'}).join('')+(L.length>max?'<p class="hint">… et '+(L.length-max)+(L.length-max>1?' autres.':' autre.')+'</p>':''):empty('Aucune échéance prévue. Ajoutez vos opérations récurrentes (salaire, loyer, crédits…) dans l’onglet Récurrentes.');
+/* liste « à venir » : récurrentes (auto) et opérations notées à l'avance (prévues) */
+function evRows(L,max,emptyMsg){
+  if(!L.length)return empty(emptyMsg);
+  return L.slice(0,max).map(e=>{const tag=e.kind==='plan'?'<span class="chip plan">📌 prévue</span> ':'<span class="chip rec">'+ICON_R+' auto</span> ';
+    const amt=e.vir?'<span class="num">'+eur(e.amt)+'</span>':'<span class="num '+cls(e.v)+'">'+sgn(e.v)+'</span>';
+    const inner=badge(e.d)+'<span class="otx"><span class="vh">'+frD(e.d)+' : </span><b>'+esc(e.label)+'</b><small>'+tag+esc(e.sub)+'</small></span>'+amt;
+    return e.id?'<button class="uprow btnrow" type="button" data-act="op-edit" data-id="'+esc(e.id)+'" title="Modifier">'+inner+'</button>':'<div class="uprow">'+inner+'</div>'}).join('')+(L.length>max?'<p class="hint">… et '+(L.length-max)+(L.length-max>1?' autres.':' autre.')+'</p>':'');
 }
+const recEvents=(from,to)=>upcoming(from,to).map(x=>({d:x.d,label:recLabel(x.r),sub:x.r.type==='vir'?accName(x.r.acc)+' → '+accName(x.r.to):accName(x.r.acc),v:recSign(x.r),amt:x.r.amount,vir:x.r.type==='vir',kind:'rec'}));
 function planHTML(){
-  const P=plan(),mn=MOIS[+ym(today()).slice(5,7)-1],more=P.endMonth-P.saved;
-  if(!P.R.inc&&!P.ms.rev&&!S.recs.length)return '<p style="margin:0">Pour estimer ce que vous pouvez mettre de côté, l’appli doit connaître vos revenus. Ajoutez votre salaire et vos autres revenus réguliers dans <a href="#recurrentes">Récurrentes</a>, ou saisissez les opérations du mois.</p><p class="hint">Le calcul se met ensuite à jour tout seul à chaque opération.</p>';
-  let h=P.endMonth>=0?'<span class="hint" style="margin:0">En '+mn+', il devrait vous rester environ</span><p class="big md" style="margin:4px 0 6px">'+eur0(P.endMonth)+'</p><p style="margin:0">'+(P.saved>0?'Déjà prévu vers votre épargne : <b>'+eur0(P.saved)+'</b>. '+(more>=1?'Vous pourriez encore mettre de côté <b class="pos">'+eur0(more)+'</b>.':'C’est déjà tout ce qui reste : n’en mettez pas plus.'):'C’est la somme que vous pouvez mettre de côté ce mois-ci.')+'</p>'
-    :'<div class="callout warn"><b>Attention :</b> à ce rythme, il manquera environ <b>'+eur0(-P.endMonth)+'</b> à la fin de '+mn+'. Mieux vaut ne rien mettre de côté ce mois-ci et surveiller les dépenses.</div>';
-  h+='<div class="eq"><div><span>Reçu ce mois</span><b class="num pos">'+sgn(P.ms.rev)+'</b></div>'+(P.upIn?'<div><span>Revenus encore attendus</span><b class="num pos">'+sgn(P.upIn)+'</b></div>':'')+'<div><span>Déjà dépensé</span><b class="num neg">'+sgn(-P.ms.dep)+'</b></div>'+(P.upOut?'<div><span>Prélèvements encore à venir</span><b class="num neg">'+sgn(-P.upOut)+'</b></div>':'')+'<div><span>Dépenses courantes encore probables<small>courses, essence, sorties… ('+esc(P.V.how)+')</small></span><b class="num neg">'+sgn(-P.varLeft)+'</b></div><div class="tot"><span>Reste prévu fin '+mn+'</span><b class="num '+cls(P.endMonth)+'">'+sgn(P.endMonth)+'</b></div></div>';
-  h+='<p class="hint" style="margin-top:12px">Un mois habituel : revenus réguliers '+eur0(P.R.inc)+' − charges fixes '+eur0(P.R.fix)+(P.R.cred?' (dont crédits '+eur0(P.R.cred)+')':'')+' − dépenses courantes '+eur0(P.V.v)+' = <b class="'+cls(P.capacity)+'">'+sgn0(P.capacity)+' par mois</b> d’épargne possible. Gardez une petite marge pour les imprévus.</p>';
+  const P=plan(),mn=MOIS[+ym(today()).slice(5,7)-1],more=P.endMonth-P.saved,vl=P.vl;
+  if(!P.R.inc&&!P.ms.rev&&!P.plIn&&!S.recs.length)return '<p style="margin:0">Pour estimer ce que vous pouvez mettre de côté, l’appli doit connaître vos revenus. Ajoutez votre salaire et vos autres revenus réguliers dans <a href="#recurrentes">Récurrentes</a>, ou saisissez les opérations du mois.</p><p class="hint">Le calcul se met ensuite à jour tout seul à chaque opération.</p>';
+  let h=P.endMonth>=0?'<span class="hint" style="margin:0">En '+mn+', une fois toutes les dépenses à venir payées, il devrait vous rester environ</span><p class="big md">'+eur0(P.endMonth)+'</p><p style="margin:0">'+(P.saved>0?'Déjà prévu vers votre épargne : <b>'+eur0(P.saved)+'</b>. '+(more>=1?'Vous pourriez encore mettre de côté <b class="pos">'+eur0(more)+'</b>.':'C’est déjà tout ce qui reste : n’en mettez pas plus.'):'C’est la somme que vous pouvez mettre de côté ce mois-ci.')+'</p>'
+    :'<div class="callout warn"><b>Attention :</b> en comptant toutes les dépenses à venir, il manquera environ <b>'+eur0(-P.endMonth)+'</b> à la fin de '+mn+'. Mieux vaut ne rien mettre de côté ce mois-ci et surveiller les dépenses.</div>';
+  const inc=P.upIn+P.plIn,outF=P.upOut+P.plOut,parts=[];if(P.upOut>0.004)parts.push(eur0(P.upOut)+' de prélèvements récurrents');if(P.plOut>0.004)parts.push(eur0(P.plOut)+' de dépenses notées à l’avance');
+  h+='<div class="eq"><div><span>Reçu ce mois</span><b class="num pos">'+sgn(P.ms.rev)+'</b></div>'+(inc>0.004?'<div><span>Revenus encore attendus'+(P.plIn>0.004?'<small>dont '+eur0(P.plIn)+' notés à l’avance</small>':'')+'</span><b class="num pos">'+sgn(inc)+'</b></div>':'')+
+    '<div><span>Déjà dépensé</span><b class="num neg">'+sgn(-P.ms.dep)+'</b></div>'+(outF>0.004?'<div><span>Prélèvements et dépenses prévus<small>'+parts.join(' + ')+'</small></span><b class="num neg">'+sgn(-outF)+'</b></div>':'')+
+    '<div><span>Dépenses courantes encore probables<small>courses, essence, sorties… habituellement '+eur0(vl.avg)+' par mois ('+esc(vl.how)+'), déjà '+eur0(vl.spent)+' dépensés'+(vl.planned>0.5?' et '+eur0(vl.planned)+' notés à l’avance':'')+(S.accounts.length>1?' — calculé compte par compte':'')+'</small></span><b class="num neg">'+sgn(-P.varLeft)+'</b></div><div class="tot"><span>Reste prévu fin '+mn+'</span><b class="num '+cls(P.endMonth)+'">'+sgn(P.endMonth)+'</b></div></div>';
+  h+='<p class="hint" style="margin-top:.8rem">Un mois habituel : revenus réguliers '+eur0(P.R.inc)+' − charges fixes '+eur0(P.R.fix)+(P.R.cred?' (dont crédits '+eur0(P.R.cred)+')':'')+' − dépenses courantes '+eur0(P.V.v)+' = <b class="'+cls(P.capacity)+'">'+sgn0(P.capacity)+' par mois</b> d’épargne possible. Gardez une petite marge pour les imprévus.</p>';
   return h;
 }
+let HACC=null;
 function rHome(){
-  const t=today(),cur=ym(t),eom=lastDay(cur),b=balances(t),bank=sumB(b),ms=monthStats(cur),bud=S.cats.filter(c=>c.kind==='dep').reduce((s,c)=>s+(+c.budget||0),0),mn=MOIS[+cur.slice(5,7)-1],pl=plan(),up30=upcoming(t,addDays(t,30)),upM=upcoming(t,eom);
-  const eomB={};S.accounts.forEach(a=>{eomB[a.id]=b[a.id]+upM.reduce((s,x)=>s+recSign(x.r,a.id),0)});
+  const t=today(),cur=ym(t),b=balances(t),bank=sumB(b),ms=monthStats(cur),bud=S.cats.filter(c=>c.kind==='dep').reduce((s,c)=>s+(+c.budget||0),0),mn=MOIS[+cur.slice(5,7)-1],pl=plan(),G=fcMonth(null),FC={};
+  S.accounts.forEach(a=>FC[a.id]=fcMonth(a.id));const risky=S.accounts.filter(a=>FC[a.id].min<-0.5),nEv=G.ev.length,used=ms.dep+ms.pDep;
   const hh=$('#h-hello');if(hh)hh.textContent=hello();
   $('#h-total').textContent=eur(bank);
   $('#h-sub').textContent=S.accounts.length+' compte'+(S.accounts.length>1?'s':'')+' · au '+frD(t);
-  $('#h-kpis').innerHTML=kpi('Fin '+mn+' prévue',eur0(sumB(eomB)),upM.length?'après '+upM.length+' échéance'+(upM.length>1?'s':'')+' à venir':'aucune échéance à venir','brand','🗓️')+
-    kpi('Dépensé en '+mn,eur(ms.dep),bud?(ms.dep>bud?'<span class="neg">'+eur0(ms.dep-bud)+' au-dessus du budget</span>':'reste '+eur0(bud-ms.dep)+' sur '+eur0(bud)+' de budget'):'','neg','💸')+
+  $('#h-kpis').innerHTML=kpi('Fin '+mn+' prévue',eur0(G.end),risky.length?'<span class="neg">⚠️ '+(risky.length>1?risky.length+' comptes':'1 compte')+' à découvert ou bientôt</span>':(nEv?'après '+nEv+' opération'+(nEv>1?'s':'')+' à venir':'')+(G.vl.left>0.5?(nEv?' et ':'après ')+'≈ '+eur0(G.vl.left)+' de dépenses courantes':''),'brand','🗓️')+
+    kpi('Dépensé en '+mn,eur(ms.dep),bud?(used>bud?'<span class="neg">'+eur0(used-bud)+' au-dessus du budget'+(ms.pDep>0.004?' (prévus compris)':'')+'</span>':'reste '+eur0(bud-used)+' sur '+eur0(bud)+(ms.pDep>0.004?' (prévus déduits)':' de budget')):(ms.pDep>0.004?'+ '+eur0(ms.pDep)+' déjà prévus':''),'neg','💸')+
     kpi('Reçu en '+mn,eur(ms.rev),'solde du mois : <span class="'+cls(ms.rev-ms.dep)+'">'+sgn(ms.rev-ms.dep)+'</span>','pos','💰')+
     kpi('À mettre de côté',pl.endMonth>=0?eur0(pl.endMonth):'<span class="neg">'+eur0(0)+'</span>',pl.endMonth>=0?'estimation pour '+mn:'<span class="neg">manque prévu : '+eur0(-pl.endMonth)+'</span>','acc','🐷');
-  histData=[];for(let k=-11;k<0;k++){const m=addM(cur,k);histData.push({m,v:sumB(balances(lastDay(m)))})}
-  histData.push({m:cur,v:bank,today:true});projection().forEach(p=>histData.push(p));drawHist();
-  $('#a-accs').innerHTML=S.accounts.length?S.accounts.map(a=>{const ch=eomB[a.id]-b[a.id];return '<button class="row" type="button" data-act="filter" data-id="acc:'+esc(a.id)+'"><span class="rl">'+accIco(a.type)+'<span><b>'+esc(a.name)+'</b><small>'+TYPES[a.type]+'</small></span></span><span class="r"><span class="num '+(b[a.id]<0?'neg':'')+'">'+eur(b[a.id])+'</span>'+(Math.abs(ch)>0.004?'<small>fin '+mn+' : '+eur(eomB[a.id])+'</small>':'')+'</span></button>'}).join(''):empty('Aucun compte. Ajoutez votre premier compte avec le bouton « + Compte ».');
+  rHist();
+  $('#a-accs').innerHTML=S.accounts.length?S.accounts.map(a=>{const F=FC[a.id];return '<button class="row" type="button" data-act="acc-fc" data-id="'+esc(a.id)+'" title="Voir la prévision de ce compte"><span class="rl">'+accIco(a.type)+'<span><b>'+esc(a.name)+'</b><small>'+TYPES[a.type]+'</small></span></span><span class="r"><span class="num '+(b[a.id]<0?'neg':'')+'">'+eur(b[a.id])+'</span><small>fin '+MC[+cur.slice(5,7)-1]+' ≈ <b class="'+(F.end<0?'neg':'')+'">'+eur0(F.end)+'</b></small>'+(F.start<-0.5?'<small class="neg warn">⚠️ à découvert</small>':F.min<-0.5?'<small class="neg warn">⚠️ découvert vers le '+frDs(F.minD)+'</small>':'')+'</span></button>'}).join(''):empty('Aucun compte. Ajoutez votre premier compte avec le bouton « + Compte ».');
   $('#a-plan').innerHTML=planHTML();
   $('#a-mt').textContent='Dépenses de '+mn;
   const cats=Object.entries(ms.byCat).filter(([,v])=>v>0.004).sort((x,y)=>y[1]-x[1]);const mx=Math.max(1,...cats.map(c=>c[1]));
   $('#a-cats').innerHTML=cats.length?'<div class="bars">'+cats.map(([id,v])=>'<button class="bar" type="button" data-act="filter" data-id="cat:'+esc(id)+'|m:'+cur+'" title="Voir les opérations"><span class="bl">'+catIco(id,true)+'<span class="t">'+esc(catName(id))+'</span></span><span class="bt"><i style="width:'+(v/mx*100).toFixed(1)+'%"></i></span><span class="bv">'+eur(v)+'</span></button>').join('')+'</div>':empty('Aucune dépense ce mois-ci pour l’instant.');
-  $('#a-up').innerHTML=upRows(up30,7);
+  $('#a-up').innerHTML=evRows(futureEvents(null,addDays(t,30)),8,'Rien de prévu dans les 30 prochains jours. Ajoutez vos récurrentes (salaire, loyer…) ou notez une dépense à l’avance avec « + Prévoir ».');
   const last=[...S.ops].filter(o=>o.date<=t).sort(byDateDesc).slice(0,6);
   $('#a-last').innerHTML=last.length?opRows(last,false):empty('Aucune opération. Cliquez sur « + Opération » en haut, ou importez un relevé de votre banque.');
+}
+/* courbe de l'accueil : tous les comptes ou un seul */
+function rHist(){
+  const t=today(),cur=ym(t),acc=HACC&&S.accounts.some(a=>a.id===HACC)?HACC:null;HACC=acc;
+  const val=bb=>acc==null?sumB(bb):(bb[acc]||0);
+  histData=[];for(let k=-11;k<0;k++){const m=addM(cur,k);histData.push({m,v:val(balances(lastDay(m)))})}
+  histData.push({m:cur,v:val(balances(t)),today:true});projection(acc).forEach(p=>histData.push(p));
+  const sel=$('#h-accsel');if(sel)sel.innerHTML=S.accounts.length>1?[['','Tous les comptes'],...S.accounts.map(a=>[a.id,a.name])].map(([id,l])=>{const on=(id||null)===acc;return '<button type="button" data-act="hacc" data-id="'+esc(id)+'" aria-pressed="'+on+'"'+(on?' class="on"':'')+'>'+esc(l)+'</button>'}).join(''):'';
+  const sv=$('#s-hist');if(sv)sv.setAttribute('aria-label','Argent '+(acc?'sur le compte « '+accName(acc)+' »':'total sur vos comptes')+', mois par mois, et prévision des 6 prochains mois');
+  drawHist();
+}
+/* fiche « prévision » d'un compte : chaque mouvement prévu jusqu'à la fin du mois */
+function accFcForm(id){
+  const a=S.accounts.find(x=>x.id===id);if(!a)return;const F=fcMonth(id),mn=MOIS[+F.eom.slice(5,7)-1],t=today();
+  let h='<div class="fctop"><div><span class="lbl">Aujourd’hui</span><b class="num'+(F.start<0?' neg':'')+'">'+eur(F.start)+'</b></div><span class="fcarrow" aria-hidden="true">→</span><div><span class="lbl">Fin '+mn+' (prévu)</span><b class="num'+(F.end<0?' neg':'')+'">'+eur(F.end)+'</b></div></div>';
+  if(F.start<-0.5)h+='<div class="callout warn">⚠️ <b>Ce compte est déjà à découvert</b> ('+eur0(F.start)+'). '+(F.end<-0.5?'D’après la prévision, il le sera encore fin '+mn+' (≈ '+eur0(F.end)+') : pensez à faire un virement vers ce compte.':'D’après la prévision, il devrait redevenir positif d’ici la fin du mois.')+(F.min<F.start-0.5?' Point le plus bas : ≈ <b>'+eur0(F.min)+'</b> vers le '+frD(F.minD)+'.':'')+'</div>';
+  else if(F.min<-0.5)h+='<div class="callout warn">⚠️ <b>Risque de découvert</b> : ce compte pourrait descendre à environ <b>'+eur0(F.min)+'</b> vers le <b>'+frD(F.minD)+'</b>. Pensez à faire un virement avant cette date, ou à décaler une dépense.</div>';
+  else if(F.min<F.start-0.5&&F.minD!==t)h+='<p class="hint m0">Point le plus bas du mois : environ <b>'+eur0(F.min)+'</b> vers le '+frD(F.minD)+'.</p>';
+  h+='<div class="eq"><div><span>Sur le compte aujourd’hui</span><b class="num">'+eur(F.start)+'</b></div>'+
+    (F.ev.length?F.ev.map(e=>'<div><span>'+frDs(e.d)+' · '+esc(e.label)+'<small>'+(e.kind==='plan'?'📌 notée à l’avance':'🔁 opération récurrente')+'</small></span><b class="num '+cls(e.v)+'">'+sgn(e.v)+'</b></div>').join(''):'<div><span>Aucune opération prévue d’ici la fin du mois</span><b></b></div>')+
+    '<div><span>Dépenses courantes encore probables<small>'+(F.vl.avg>0.5?'courses, essence, sorties… habituellement '+eur0(F.vl.avg)+' par mois sur ce compte ('+esc(F.vl.how)+'), déjà '+eur0(F.vl.spent)+' dépensés'+(F.vl.planned>0.5?' et '+eur0(F.vl.planned)+' notés à l’avance':''):'pas de dépenses courantes habituelles sur ce compte')+'</small></span><b class="num neg">'+sgn(-F.vl.left)+'</b></div>'+
+    '<div class="tot"><span>Fin '+mn+' (prévu)</span><b class="num'+(F.end<0?' neg':'')+'">'+eur(F.end)+'</b></div></div>'+
+    '<div class="btns"><button class="btn sm" type="button" data-act="op-plan" data-id="'+esc(id)+'">+ Prévoir une dépense</button><button class="btn sm ghost" type="button" data-act="filter" data-id="acc:'+esc(id)+'">Voir les opérations</button></div>'+
+    '<p class="hint m0">Pour trouver le point le plus bas, les dépenses courantes sont réparties sur les jours qui restent. Une dépense notée à l’avance est déduite des dépenses courantes probables : elle n’est jamais comptée deux fois.</p>';
+  openModal('Prévision : '+a.name,h,()=>{},'Fermer',false,true);
 }
 function niceStep(x){const p=Math.pow(10,Math.floor(Math.log10(x||1)));const f=x/p;return(f<=1?1:f<=2?2:f<=5?5:10)*p}
 function drawHist(){
@@ -522,19 +587,19 @@ function rRec(){
     const v=r.type==='rev'?r.amount:-r.amount;
     return '<div class="rrow'+(r.active&&!over?'':' off')+'">'+catIco(r.type==='vir'?'virement':r.cat)+'<div><span class="nm">'+esc(r.label||catName(r.cat))+'</span><small>'+esc(recDesc(r))+' · '+esc(r.type==='vir'?accName(r.acc)+' → '+accName(r.to):accName(r.acc)+' · '+catName(r.cat))+'</small><small>'+(!r.active?'En pause':over?'Terminée':'Prochaine : '+frD(nx[1]))+'</small></div><span class="num '+(r.type==='vir'?'':cls(v))+'">'+(r.type==='vir'?eur(r.amount):sgn(v))+'</span><span class="act"><button class="ib" type="button" data-act="rec-edit" data-id="'+esc(r.id)+'" aria-label="Modifier" title="Modifier">'+ICON_E+'</button><button class="ib" type="button" data-act="rec-del" data-id="'+esc(r.id)+'" aria-label="Supprimer" title="Supprimer">'+ICON_D+'</button></span>'+prog+'</div>'};
   $('#rc-list').innerHTML=S.recs.length?groups.map(([g,f])=>{const L=S.recs.filter(f);return L.length?'<h2 class="gh">'+g+'</h2>'+L.map(row).join(''):''}).join(''):empty('Aucune opération récurrente. Ajoutez votre salaire, votre loyer, vos abonnements et vos crédits avec le bouton « + Nouvelle opération récurrente ». Astuce : en créant une opération, cochez « Répéter automatiquement ».');
-  $('#rc-up').innerHTML=upRows(upcoming(t,addDays(t,60)),14);
+  $('#rc-up').innerHTML=evRows(recEvents(t,addDays(t,60)),14,'Aucune échéance prévue. Ajoutez vos opérations récurrentes (salaire, loyer, crédits…) avec le bouton « + Nouvelle récurrente ».');
 }
 function rBudget(){
   const t=today(),ms=monthStats(BM),deps=S.cats.filter(c=>c.kind==='dep');
   $('#bm-label').textContent=mLabel(BM);
-  const bud=deps.reduce((s,c)=>s+(+c.budget||0),0),spent=deps.reduce((s,c)=>s+Math.max(0,ms.byCat[c.id]||0),0);
-  const isCur=BM===ym(t),dim=+lastDay(BM).slice(8),dleft=isCur?dim-(+t.slice(8))+1:0;
-  const pIn=bud?Math.min(spent,bud)/Math.max(bud,spent)*100:0,pOver=bud&&spent>bud?(spent-bud)/spent*100:0;
-  $('#b-sum').innerHTML='<div class="ph" style="margin:0"><div><span class="hint" style="margin:0">Dépensé en '+MOIS[+BM.slice(5,7)-1]+'</span><p class="big md" style="margin:4px 0 0">'+eur(spent)+'</p></div><div style="text-align:right"><span class="hint" style="margin:0">Budget prévu</span><p class="num" style="font-size:1.5rem;margin:.3rem 0 0">'+eur(bud)+'</p></div></div>'+
-   (bud?'<div class="meter" role="img" aria-label="'+Math.round(spent/bud*100)+' % du budget utilisé"><i style="width:'+pIn.toFixed(1)+'%;background:var(--brand)"></i><i style="width:'+pOver.toFixed(1)+'%;background:var(--neg-fill)"></i></div><p style="margin:0">'+(spent<=bud?'Il reste <b class="pos">'+eur(bud-spent)+'</b>'+(isCur&&dleft>0?' pour '+dleft+' jour'+(dleft>1?'s':'')+', soit environ <b>'+eur((bud-spent)/dleft)+'</b> par jour.':'.'):'Budget dépassé de <b class="neg">'+eur(spent-bud)+'</b>.')+' Revenus du mois : <b class="pos">'+eur(ms.rev)+'</b>.</p>':'<p class="hint">Aucun budget défini. Indiquez un montant pour chaque catégorie ci-dessous.</p>');
+  const bud=deps.reduce((s,c)=>s+(+c.budget||0),0),spent=deps.reduce((s,c)=>s+Math.max(0,ms.byCat[c.id]||0),0),planned=deps.reduce((s,c)=>s+Math.max(0,ms.pByCat[c.id]||0),0),used=spent+planned;
+  const isCur=BM===ym(t),dim=+lastDay(BM).slice(8),dleft=isCur?dim-(+t.slice(8))+1:0,sc=Math.max(bud,used)||1;
+  const wS=Math.min(spent,bud)/sc*100,wP=Math.max(0,Math.min(planned,bud-spent))/sc*100,pOver=Math.max(0,used-bud)/sc*100;
+  $('#b-sum').innerHTML='<div class="ph" style="margin:0"><div><span class="hint" style="margin:0">Dépensé en '+MOIS[+BM.slice(5,7)-1]+'</span><p class="big md" style="margin:4px 0 0">'+eur(spent)+'</p>'+(planned>0.004?'<span class="hint" style="margin:0">+ <b>'+eur(planned)+'</b> déjà prévus</span>':'')+'</div><div style="text-align:right"><span class="hint" style="margin:0">Budget prévu</span><p class="num" style="font-size:1.5rem;margin:.3rem 0 0">'+eur(bud)+'</p></div></div>'+
+   (bud?'<div class="meter" role="img" aria-label="'+Math.round(used/bud*100)+' % du budget utilisé ou déjà prévu"><i style="width:'+wS.toFixed(1)+'%;background:var(--brand)"></i><i class="pl" style="width:'+wP.toFixed(1)+'%"></i><i style="width:'+pOver.toFixed(1)+'%;background:var(--neg-fill)"></i></div><p style="margin:0">'+(used<=bud?'Il reste <b class="pos">'+eur(bud-used)+'</b>'+(planned>0.004?' une fois les dépenses prévues payées':'')+(isCur&&dleft>0?', pour '+dleft+' jour'+(dleft>1?'s':'')+', soit environ <b>'+eur((bud-used)/dleft)+'</b> par jour.':'.'):'Budget dépassé de <b class="neg">'+eur(used-bud)+'</b>'+(planned>0.004?' en comptant les dépenses prévues':'')+'.')+' Revenus du mois : <b class="pos">'+eur(ms.rev+ms.pRev)+'</b>'+(ms.pRev>0.004?' (dont '+eur0(ms.pRev)+' prévus)':'')+'.</p>'+(planned>0.004?'<p class="hint">Partie hachurée : dépenses notées à l’avance, pas encore payées.</p>':''):'<p class="hint">Aucun budget défini. Indiquez un montant pour chaque catégorie ci-dessous.</p>');
   $('#b-plan').innerHTML=planHTML();
-  $('#b-cats').innerHTML=deps.length?deps.map(c=>{const sp=Math.max(0,ms.byCat[c.id]||0),bu=+c.budget||0,over=bu&&sp>bu,w=bu?Math.min(100,sp/bu*100):(sp?100:0);
-    return '<div class="brow"><button class="nm" type="button" data-act="cat-edit" data-id="'+esc(c.id)+'">'+catIco(c.id,true)+'<span class="t">'+esc(c.name)+'</span></button><span class="bt"><i class="'+(over?'':bu?'g':'b')+'" style="width:'+w.toFixed(1)+'%"></i></span><button class="bv '+(over?'neg':'')+'" type="button" data-act="filter" data-id="cat:'+esc(c.id)+'|m:'+BM+'" title="Voir les opérations">'+eur(sp)+'<small>'+(bu?(over?'dépassé de '+eur0(sp-bu):'reste '+eur0(bu-sp)):'pas de budget')+'</small></button><input inputmode="decimal" data-bud="'+esc(c.id)+'" value="'+(bu?fin(bu):'')+'" placeholder="0" aria-label="Budget mensuel '+esc(c.name)+'"></div>'}).join(''):empty('Aucune catégorie de dépenses.');
+  $('#b-cats').innerHTML=deps.length?deps.map(c=>{const sp=Math.max(0,ms.byCat[c.id]||0),pp=Math.max(0,ms.pByCat[c.id]||0),bu=+c.budget||0,u=sp+pp,over=bu&&u>bu+0.004,base=bu?Math.max(bu,u):(u||1),w=sp/base*100,w2=pp/base*100;
+    return '<div class="brow"><button class="nm" type="button" data-act="cat-edit" data-id="'+esc(c.id)+'">'+catIco(c.id,true)+'<span class="t">'+esc(c.name)+'</span></button><span class="bt"><i class="'+(over?'':bu?'g':'b')+'" style="width:'+w.toFixed(1)+'%"></i><i class="pl" style="width:'+w2.toFixed(1)+'%"></i></span><button class="bv '+(over?'neg':'')+'" type="button" data-act="filter" data-id="cat:'+esc(c.id)+'|m:'+BM+'" title="Voir les opérations">'+eur(sp)+'<small>'+(pp>0.004?'+ '+eur0(pp)+' prévus · ':'')+(bu?(over?'dépassé de '+eur0(u-bu):'reste '+eur0(bu-u)):'pas de budget')+'</small></button><input inputmode="decimal" data-bud="'+esc(c.id)+'" value="'+(bu?fin(bu):'')+'" placeholder="0" aria-label="Budget mensuel '+esc(c.name)+'"></div>'}).join(''):empty('Aucune catégorie de dépenses.');
   const months=[];for(let k=-5;k<=0;k++)months.push(addM(BM,k));const st=months.map(m=>({m,...monthStats(m)}));const mx=Math.max(1,...st.map(x=>Math.max(x.rev,x.dep)));
   $('#b-6m').innerHTML='<div class="bars">'+st.map(x=>'<div><button class="mhead" type="button" data-act="filter" data-id="m:'+x.m+'" title="Voir les opérations du mois"><b>'+mLabel(x.m)+'</b><span class="num '+cls(x.rev-x.dep)+'">'+sgn(x.rev-x.dep)+'</span></button><div class="bar"><span class="bl hint" style="margin:0">Revenus</span><span class="bt"><i class="p" style="width:'+(x.rev/mx*100).toFixed(1)+'%"></i></span><span class="bv">'+eur0(x.rev)+'</span></div><div class="bar"><span class="bl hint" style="margin:0">Dépenses</span><span class="bt"><i style="width:'+(x.dep/mx*100).toFixed(1)+'%"></i></span><span class="bv">'+eur0(x.dep)+'</span></div></div>').join('')+'</div>';
   $('#b-rev').innerHTML=S.cats.filter(c=>c.kind==='rev').map(c=>'<button class="row" type="button" data-act="cat-edit" data-id="'+esc(c.id)+'"><span class="rl">'+catIco(c.id,true)+'<span>'+esc(c.name)+'</span></span><span class="num pos">'+eur(S.ops.filter(o=>o.cat===c.id&&ym(o.date)===BM).reduce((s,o)=>s+o.amount,0))+'</span></button>').join('');
@@ -641,16 +706,17 @@ function readBase(){
 }
 function needAcc(){if(S.accounts.length)return true;toast('Créez d’abord un compte (onglet Réglages).');location.hash='#reglages';return false}
 function removeOp(id){const o=S.ops.find(x=>x.id===id);if(!o)return;S.ops=S.ops.filter(x=>x.id!==id&&!(o.link&&x.link===o.link))}
-function opForm(id){
+function opForm(id,preset){
   if(!needAcc())return;
   let o=id?S.ops.find(x=>x.id===id):null,t='dep',f={amt:'',date:today(),label:'',cat:'courses',acc:S.accounts[0].id,to:(S.accounts[1]||S.accounts[0]).id,note:''};
   if(o){const p=o.link?S.ops.find(x=>x.link===o.link&&x.id!==o.id):null;
     if(p){const from=o.amount<0?o:p,to=o.amount<0?p:o;t='vir';f={amt:fin(Math.abs(o.amount)),date:o.date,label:from.label,cat:'virement',acc:from.acc,to:to.acc,note:from.note||''}}
     else{t=o.amount<0?'dep':'rev';f={amt:fin(Math.abs(o.amount)),date:o.date,label:o.label,cat:o.cat,acc:o.acc,to:f.to,note:o.note||''}}}
+  if(!o&&preset){if(preset.acc&&S.accounts.some(a=>a.id===preset.acc))f.acc=preset.acc;if(preset.future)f.date=addDays(today(),1)}
   const rec=o&&o.rec?S.recs.find(r=>r.id===o.rec):null;
-  openModal(o?'Modifier l’opération':'Nouvelle opération',
+  openModal(o?'Modifier l’opération':(preset&&preset.future?'Prévoir une dépense':'Nouvelle opération'),
     (rec?'<div class="callout" style="margin:0">Cette opération vient de la récurrente « '+esc(rec.label||catName(rec.cat))+' ». Les changements ici ne concernent que cette fois-ci. <button class="lnk" type="button" data-act="rec-edit" data-id="'+esc(rec.id)+'">Modifier toutes les prochaines</button></div>':'')+
-    typeSeg(t)+baseFields(t,f,'Date')+'<div class="frow"><label for="f-note">Note (facultatif)</label><input id="f-note" maxlength="200" value="'+esc(f.note)+'"></div>'+
+    typeSeg(t)+baseFields(t,f,'Date')+'<p class="callout info mnote" id="h-fut"'+(f.date>today()?'':' hidden')+'>📌 <b>Opération prévue</b> : la date est dans le futur. Elle compte dès maintenant dans la prévision de son compte, et entrera dans le solde le jour venu.</p><div class="frow"><label for="f-note">Note (facultatif)</label><input id="f-note" maxlength="200" value="'+esc(f.note)+'"></div>'+
     (o?'<button type="button" class="btn sm ghost danger" data-act="op-del" data-id="'+esc(o.id)+'" style="justify-self:start">Supprimer cette opération</button>':'')+
     (o?'':'<label class="chk"><input type="checkbox" id="f-rep"> Répéter automatiquement (salaire, loyer, abonnement, crédit…)</label><div class="repbox" id="r-rep" hidden>'+repFields(null)+'</div>'),
   ()=>{
@@ -750,7 +816,10 @@ const A={
   'theme':()=>{if(window.UI)UI.set({theme:UI.dark()?'light':'dark'})},
   'more':()=>setMore(!!$('#more')?.hidden),
   'ops-more':()=>{F.n+=100;rOpsList()},
-  'filter':id=>{Object.assign(F,{acc:'',cat:'',m:'',q:'',n:100});String(id||'').split('|').forEach(p=>{const i=p.indexOf(':');if(i>0){const k=p.slice(0,i);if(k in F)F[k]=p.slice(i+1)}});if(view()==='operations')rOps();else location.hash='#operations'},
+  'acc-fc':id=>accFcForm(id),
+  'op-plan':id=>{if(!$('#modal').hidden)closeModal();opForm(null,{acc:id||'',future:true})},
+  'hacc':id=>{HACC=id||null;rHist()},
+  'filter':id=>{if(!$('#modal').hidden)closeModal();Object.assign(F,{acc:'',cat:'',m:'',q:'',n:100});String(id||'').split('|').forEach(p=>{const i=p.indexOf(':');if(i>0){const k=p.slice(0,i);if(k in F)F[k]=p.slice(i+1)}});if(view()==='operations')rOps();else location.hash='#operations'},
   'rec-new':()=>recForm(),'rec-edit':id=>recForm(id),
   'rec-del':id=>{const r=S.recs.find(x=>x.id===id);if(!r)return;ask('Supprimer « '+esc(r.label||catName(r.cat))+' » ?','Les prochaines échéances ne seront plus créées. Les opérations déjà passées restent dans votre historique.','Supprimer',()=>commit('Opération récurrente supprimée',()=>{S.recs=S.recs.filter(x=>x.id!==id)}))},
   'acc-new':()=>accForm(),'acc-edit':id=>accForm(id),
@@ -787,7 +856,7 @@ $('#mbody').addEventListener('change',e=>{
   else if(id==='f-rep')$('#r-rep').hidden=!e.target.checked;
   else if(id==='f-endm'){$('#r-endn').hidden=e.target.value!=='count';$('#r-endd').hidden=e.target.value!=='date'}
   else if(id==='f-credit'&&e.target.checked){if(CM.credits)$('#f-cat').value='credits';if(val('f-endm')==='none'){$('#f-endm').value='count';$('#r-endn').hidden=false;$('#r-endd').hidden=true}}
-  else if(id==='f-date')updBack();
+  else if(id==='f-date'){updBack();const hf=$('#h-fut');if(hf)hf.hidden=!(val('f-date')>today())}
   else if(e.target.name==='f-per'&&NS){NSper=+e.target.value;$('#mf-box').innerHTML=mfBox(NSper)}
 });
 let qT=null;

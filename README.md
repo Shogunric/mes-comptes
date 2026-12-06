@@ -30,3 +30,12 @@ Réglages → « Télécharger le fichier chiffré », puis sur l'autre appareil
 - Sur téléphone : barre de navigation en bas avec un gros bouton « + » au centre ; les fenêtres s’ouvrent depuis le bas de l’écran.
 - Accessibilité : boutons plus grands (44 px minimum), contrastes vérifiés, contour bien visible au clavier, lien « Aller au contenu ».
 - Les données et le chiffrement ne changent pas : le coffre existant s’ouvre avec le même identifiant, le même mot de passe et le même code.
+
+## Nouveautés 1.3.0 : prévision vraiment complète, compte par compte
+
+- La prévision de fin de mois compte tout : les opérations récurrentes à venir, les dépenses et revenus notés à l’avance (avec une date future) et les dépenses courantes habituelles (courses, essence…).
+- Une dépense notée à l’avance est déduite des dépenses courantes probables : elle n’est jamais comptée deux fois.
+- Fiche « Prévision » pour chaque compte (touchez un compte sur l’accueil) : solde du jour, chaque mouvement prévu avec sa date, dépenses courantes probables, solde de fin de mois, point le plus bas et alerte de découvert.
+- Courbe de l’accueil affichable pour tous les comptes ou un seul.
+- Bouton « + Prévoir » pour noter une dépense à venir ; ces opérations portent l’étiquette « 📌 prévue ».
+- Budget : les dépenses déjà prévues apparaissent en hachuré et sont déduites de ce qui reste.
