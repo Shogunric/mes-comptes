@@ -1,7 +1,7 @@
 /* Mes comptes — appli locale chiffrée. Les données ne quittent jamais l'appareil. */
 'use strict';
 {
-const APPV='1.0.0';
+const APPV='1.1.0';
 /* ================= outils ================= */
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -93,9 +93,14 @@ const PERIOD=3600,B32='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 function b32enc(u8){let bits=0,val=0,out='';for(const b of u8){val=(val<<8)|b;bits+=8;while(bits>=5){out+=B32[(val>>>(bits-5))&31];bits-=5}val&=(1<<bits)-1}if(bits>0)out+=B32[(val<<(5-bits))&31];return out}
 function b32dec(s){s=normRc(s);let bits=0,val=0;const out=[];for(const c of s){val=(val<<5)|B32.indexOf(c);bits+=5;if(bits>=8){out.push((val>>>(bits-8))&255);bits-=8}val&=(1<<bits)-1}return new Uint8Array(out)}
 async function hotp(secret,counter){const key=await crypto.subtle.importKey('raw',secret,{name:'HMAC',hash:'SHA-1'},false,['sign']);const buf=new ArrayBuffer(8),dv=new DataView(buf);dv.setUint32(0,Math.floor(counter/2**32));dv.setUint32(4,counter>>>0);const h=new Uint8Array(await crypto.subtle.sign('HMAC',key,buf));const o=h[19]&15;const bin=((h[o]&127)<<24)|(h[o+1]<<16)|(h[o+2]<<8)|h[o+3];return String(bin%1e6).padStart(6,'0')}
-async function totpOk(secret,code){code=String(code||'').replace(/\D/g,'');if(code.length!==6)return false;const step=Math.floor(Date.now()/1000/PERIOD);for(const d of [0,-1,1])if(await hotp(secret,step+d)===code)return true;return false}
+async function totpOk(secret,code,per){per=per||PERIOD;code=String(code||'').replace(/\D/g,'');if(code.length!==6)return false;const step=Math.floor(Date.now()/1000/per);for(const d of [0,-1,1])if(await hotp(secret,step+d)===code)return true;return false}
 const minsLeft=()=>Math.ceil((PERIOD-(Math.floor(Date.now()/1000)%PERIOD))/60);
-function otpUri(secretB32,user){const lab=encodeURIComponent('Mes comptes:'+user);return 'otpauth://totp/'+lab+'?secret='+secretB32+'&issuer='+encodeURIComponent('Mes comptes')+'&algorithm=SHA1&digits=6&period='+PERIOD}
+const leftTxt=per=>(per||PERIOD)>=120?'Le code actuel change dans '+minsLeft()+' min.':'Le code change toutes les 30 secondes : tapez-le avant qu’il change.';
+const appName=per=>(per||PERIOD)>=120?'Aegis':'Microsoft Authenticator';
+const AUTH={3600:{t:'Aegis : code toutes les heures',d:'à installer, gratuit (Google Play Store)'},30:{t:'Microsoft Authenticator : code toutes les 30 s',d:'l’appli que vous avez déjà (marche aussi avec Google Authenticator)'}};
+const perSeg=(name,per)=>'<div class="seg" role="radiogroup" aria-label="Appli de code">'+[3600,30].map(v=>'<label><input type="radio" name="'+name+'" value="'+v+'"'+(v===per?' checked':'')+'><span style="flex-direction:column;padding:8px 12px;line-height:1.25">'+AUTH[v].t+'<small style="font-weight:400;font-size:13px;opacity:.8">'+AUTH[v].d+'</small></span></label>').join('')+'</div>';
+const authSteps=per=>per>=120?'<li>Installez <b>Aegis Authenticator</b> (gratuit, Google Play Store).</li><li>Dans Aegis, touchez <b>+</b> puis <b>Scanner un code QR</b>, et visez le carré ci-dessous.</li><li>Tapez ici le code à 6 chiffres qu’Aegis affiche.</li>':'<li>Ouvrez <b>Microsoft Authenticator</b>.</li><li>Touchez <b>+</b> (Ajouter un compte), puis <b>Autre compte (Google, Facebook, etc.)</b>, et visez le carré ci-dessous.</li><li>Tapez ici le code à 6 chiffres affiché sous « Mes comptes ».</li>';
+function otpUri(secretB32,user,per){per=per||PERIOD;const lab=encodeURIComponent('Mes comptes:'+user);return 'otpauth://totp/'+lab+'?secret='+secretB32+'&issuer='+encodeURIComponent('Mes comptes')+'&algorithm=SHA1&digits=6&period='+per}
 function qrSvg(text){try{const q=qrcode(0,'M');q.addData(text);q.make();return q.createSvgTag({cellSize:5,margin:2,scalable:true})}catch(e){return '<p class="err">QR code indisponible : utilisez la clé ci-dessous.</p>'}}
 function fmtRc(s){return s.match(/.{1,4}/g).join('-')}
 function pwScore(p,user){let s=0;if(p.length>=10)s++;if(p.length>=14)s++;if(/[a-z]/.test(p)&&/[A-Z]/.test(p))s++;if(/\d/.test(p))s++;if(/[^A-Za-z0-9]/.test(p))s++;const low=p.toLowerCase();if(['motdepasse','password','azerty','qwerty','123456','soleil','bonjour'].some(w=>low.includes(w))||(user&&low.includes(user)))s=Math.min(s,1);if(/^(.)\1+$/.test(p))s=0;return Math.min(4,s)}
@@ -193,13 +198,13 @@ async function encData(){return aesEnc(dataKey,te.encode(JSON.stringify(S)),aadF
 function save(){if(!S||!dataKey)return;setStore('Enregistrement…');clearTimeout(pendingSave);pendingSave=setTimeout(()=>{pendingSave=null;flush()},400)}
 function flush(){saving=saving.then(async()=>{if(!S||!dataKey)return;try{V.data=await encData();await saveVault();saveErr=false;setStore('Chiffré et enregistré sur cet appareil')}catch(e){saveErr=true;setStore('Échec de l’enregistrement',true)}});return saving}
 function setStore(t,warn){const e=$('#store');if(!e)return;e.textContent=t;e.classList.toggle('warn',!!warn)}
-async function createVault(user,pw,secretU8,rcCode,data){
+async function createVault(user,pw,secretU8,rcCode,data,per){
   const aad=aadFor(user),dek=rand(32);
   const v={app:'mes-comptes',v:1,user,kdf:'PBKDF2-SHA256',pw:await wrapDek(pw,PW_ITER,dek,aad),rc:await wrapDek(normRc(rcCode),RC_ITER,dek,aad)};
   const key=await importDek(dek);dek.fill(0);
   v.mfa=await aesEnc(key,secretU8,aad);
   v.data=await aesEnc(key,te.encode(JSON.stringify(data)),aad);
-  v.saved=new Date().toISOString();
+  v.per=per||PERIOD;v.saved=new Date().toISOString();
   return{v,key};
 }
 function validVault(v){return v&&v.app==='mes-comptes'&&v.v===1&&v.user&&v.pw&&v.pw.salt&&v.rc&&v.mfa&&v.data}
@@ -235,17 +240,18 @@ function gSetup1(recover){
 }
 function gErr(t){const e=$('#g-err');if(e)e.textContent=t;return false}
 function gSetup2(recover){
-  if(!SU.secret)SU.secret=rand(20);const b32=b32enc(SU.secret);
-  showGate((recover?'':dots(2,4))+head('Second code (toutes les heures)','À chaque ouverture, en plus du mot de passe, l’appli demandera un code à 6 chiffres affiché par une appli d’authentification sur votre téléphone. Ce code change toutes les heures.')+
-    '<div class="callout"><b>Sur votre téléphone Android :</b><ol class="gsteps" style="margin-top:6px"><li>Installez <b>Aegis Authenticator</b> (gratuit, Google Play Store).</li><li>Dans Aegis, touchez <b>+</b> puis <b>Scanner un code QR</b>, et visez le carré ci-dessous.</li><li>Tapez ici le code à 6 chiffres qu’Aegis affiche.</li></ol></div>'+
-    '<div class="qr">'+qrSvg(otpUri(b32,SU.user))+'</div>'+
-    '<a class="btn ghost wide" href="'+esc(otpUri(b32,SU.user))+'">Vous êtes sur le téléphone ? Ajouter directement dans Aegis</a>'+
-    '<details><summary class="lnk" style="display:inline">Le scan ne marche pas ? Saisie manuelle</summary><p class="hint">Dans Aegis : + → Saisir manuellement, puis recopiez :</p><div class="secret">'+esc(b32.match(/.{1,4}/g).join(' '))+'</div><dl class="params" style="margin-top:8px"><dt>Nom</dt><dd>Mes comptes ('+esc(SU.user)+')</dd><dt>Type</dt><dd>TOTP</dd><dt>Algorithme</dt><dd>SHA1</dd><dt>Chiffres</dt><dd>6</dd><dt>Période</dt><dd>3600 secondes</dd></dl></details>'+
-    '<form id="g-form" class="frow" style="gap:12px" novalidate><div class="frow"><label for="g-code">Code affiché par Aegis</label><input id="g-code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000"></div><p class="hint" style="margin:0" id="g-left"></p><p class="err" id="g-err"></p>'+
+  if(!SU.secret)SU.secret=rand(20);if(!SU.per)SU.per=PERIOD;const b32=b32enc(SU.secret),per=SU.per,an=appName(per),uri=otpUri(b32,SU.user,per);
+  showGate((recover?'':dots(2,4))+head(per>=120?'Second code (toutes les heures)':'Second code (toutes les 30 secondes)','À chaque ouverture, en plus du mot de passe, l’appli demandera un code à 6 chiffres affiché par une appli d’authentification sur votre téléphone. Choisissez laquelle :')+
+    perSeg('g-per',per)+
+    '<div class="callout"><b>Sur votre téléphone Android :</b><ol class="gsteps" style="margin-top:6px">'+authSteps(per)+'</ol></div>'+
+    '<div class="qr">'+qrSvg(uri)+'</div>'+
+    (per>=120?'<a class="btn ghost wide" href="'+esc(uri)+'">Vous êtes sur le téléphone ? Ajouter directement dans Aegis</a>':'')+
+    '<details><summary class="lnk" style="display:inline">Le scan ne marche pas ? Saisie manuelle</summary><p class="hint">Dans '+an+', choisissez la saisie manuelle de la clé, puis recopiez :</p><div class="secret">'+esc(b32.match(/.{1,4}/g).join(' '))+'</div><dl class="params" style="margin-top:8px"><dt>Nom</dt><dd>Mes comptes ('+esc(SU.user)+')</dd><dt>Type</dt><dd>TOTP (basé sur l’heure)</dd><dt>Algorithme</dt><dd>SHA1</dd><dt>Chiffres</dt><dd>6</dd><dt>Période</dt><dd>'+per+' secondes</dd></dl></details>'+
+    '<form id="g-form" class="frow" style="gap:12px" novalidate><div class="frow"><label for="g-code">Code affiché par '+an+'</label><input id="g-code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000"></div><p class="hint" style="margin:0" id="g-left"></p><p class="err" id="g-err"></p>'+
     '<div class="gfoot"><button class="btn ghost" type="button" data-g="'+(recover?'login':'setup')+'">Retour</button><button class="btn" type="submit">Vérifier</button></div></form>',true);
-  const tick=()=>{const e=$('#g-left');if(e)e.textContent='Le code change dans '+minsLeft()+' min. Si votre appli affiche un code qui change toutes les 30 secondes, elle ne gère pas les codes d’une heure : utilisez Aegis.'};tick();gateTimer=setInterval(tick,30000);
+  const tick=()=>{const e=$('#g-left');if(e)e.textContent=per>=120?leftTxt(per)+' Si votre appli affiche un code qui change toutes les 30 secondes, elle ne gère pas les codes d’une heure : utilisez Aegis, ou choisissez l’option 30 s.':leftTxt(per)};tick();gateTimer=setInterval(tick,30000);
   G.querySelector('#g-form').onsubmit=async e=>{e.preventDefault();
-    if(!(await totpOk(SU.secret,val('g-code'))))return gErr('Code incorrect. Vérifiez que vous tapez le code de « Mes comptes » dans Aegis, et que l’heure du téléphone et de cet appareil est juste.');
+    if(!(await totpOk(SU.secret,val('g-code'),per)))return gErr('Code incorrect. Vérifiez que vous tapez le code de « Mes comptes » dans '+an+', et que l’heure du téléphone et de cet appareil est juste.');
     if(recover)return finishRecover();
     SU.rc=b32enc(rand(20));gSetup3();
   };
@@ -266,7 +272,7 @@ function gSetup4(){
 }
 async function finishSetup(data){
   showGate(head('Création du coffre…')+'<p class="busy">Chiffrement de vos données (quelques secondes)…</p>');
-  try{const {v,key}=await createVault(SU.user,SU.pw,SU.secret,SU.rc,data);await Store.set('vault',v);V=v;dataKey=key;USER=v.user;S=norm(data);lsSet('mc-lastuser',SU.user);SU=null;
+  try{const {v,key}=await createVault(SU.user,SU.pw,SU.secret,SU.rc,data,SU.per);await Store.set('vault',v);V=v;dataKey=key;USER=v.user;S=norm(data);lsSet('mc-lastuser',SU.user);SU=null;
     try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
     enterApp(true);toast('Votre coffre est créé. Commencez par vos comptes dans Réglages.');location.hash='#reglages';
   }catch(e){gSetup4();gErr('Erreur pendant la création : '+(e&&e.message||e))}
@@ -291,13 +297,13 @@ function gLogin(msg,typed){
 }
 function gMfa(){
   let tries=0;
-  showGate(head('Code de sécurité','Ouvrez Aegis sur votre téléphone et tapez le code de « Mes comptes ».')+
+  showGate(head('Code de sécurité','Ouvrez '+appName(V.per)+' sur votre téléphone et tapez le code de « Mes comptes ».')+
     '<form id="g-form" class="frow" style="gap:12px" novalidate><input id="g-code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" aria-label="Code à 6 chiffres"><p class="hint" style="margin:0" id="g-left"></p><p class="err" id="g-err"></p>'+
     '<button class="btn wide" type="submit" id="g-go">Ouvrir</button></form><div class="gfoot"><button class="lnk" type="button" data-g="login">Retour</button><button class="lnk" type="button" data-g="recover">Téléphone perdu ?</button></div>');
-  const t=()=>{const e=$('#g-left');if(e)e.textContent='Le code actuel change dans '+minsLeft()+' min.'};t();gateTimer=setInterval(t,30000);
+  const t=()=>{const e=$('#g-left');if(e)e.textContent=leftTxt(V.per)};t();gateTimer=setInterval(t,30000);
   const inp=$('#g-code');inp.addEventListener('input',()=>{if(inp.value.replace(/\D/g,'').length===6)G.querySelector('#g-form').requestSubmit()});
   G.querySelector('#g-form').onsubmit=async e=>{e.preventDefault();if(!LG)return gLogin();
-    if(!(await totpOk(LG.sec,inp.value))){tries++;guard.fail();inp.value='';if(tries>=3||guard.wait())return gLogin('Trop de codes incorrects. Recommencez.');return gErr('Code incorrect. Vérifiez l’heure de votre téléphone.')}
+    if(!(await totpOk(LG.sec,inp.value,V.per))){tries++;guard.fail();inp.value='';if(tries>=3||guard.wait())return gLogin('Trop de codes incorrects. Recommencez.');return gErr('Code incorrect. Vérifiez l’heure de votre téléphone.')}
     $('#g-go').disabled=true;$('#g-go').textContent='Ouverture…';
     try{const raw=await aesDec(LG.key,V.data,aadFor(V.user));S=norm(JSON.parse(td.decode(raw)));dataKey=LG.key;USER=V.user;LG.sec.fill(0);LG=null;guard.ok();enterApp()}catch(x){gLogin('Impossible de lire les données. Importez un fichier chiffré de sauvegarde.')}
   };
@@ -309,7 +315,7 @@ function gRecover(){
   G.querySelector('#g-form').onsubmit=async e=>{e.preventDefault();if(guard.wait())return gErr('Trop d’essais : patientez '+guard.wait()+' s.');
     const code=normRc(val('g-rc'));if(code.length<20)return gErr('Ce code est trop court.');
     $('#g-go').disabled=true;$('#g-go').textContent='Vérification…';
-    try{const raw=await unwrapDek(code,V.rc,aadFor(V.user));SU={user:V.user,dekRaw:raw,recover:true};guard.ok();gSetup1(true)}catch(x){guard.fail();$('#g-go').disabled=false;$('#g-go').textContent='Vérifier';gErr('Code de secours incorrect.')}
+    try{const raw=await unwrapDek(code,V.rc,aadFor(V.user));SU={user:V.user,dekRaw:raw,recover:true,per:V.per||PERIOD};guard.ok();gSetup1(true)}catch(x){guard.fail();$('#g-go').disabled=false;$('#g-go').textContent='Vérifier';gErr('Code de secours incorrect.')}
   };
 }
 async function finishRecover(){
@@ -317,7 +323,7 @@ async function finishRecover(){
   const aad=aadFor(V.user),raw=SU.dekRaw,key=await importDek(raw);
   V.pw=await wrapDek(SU.pw,PW_ITER,raw,aad);
   SU.rc=b32enc(rand(20));V.rc=await wrapDek(SU.rc,RC_ITER,raw,aad);raw.fill(0);
-  V.mfa=await aesEnc(key,SU.secret,aad);
+  V.mfa=await aesEnc(key,SU.secret,aad);V.per=SU.per||PERIOD;
   const d=await aesDec(key,V.data,aad);S=norm(JSON.parse(td.decode(d)));dataKey=key;USER=V.user;await saveVault();
   const rc=SU.rc;SU=null;
   showGate(head('C’est réparé','Nouveau mot de passe et nouveau code enregistrés. Voici votre <b>nouveau</b> code de secours (l’ancien ne marche plus) :')+'<div class="secret" style="font-size:18px">'+esc(fmtRc(rc))+'</div><div class="callout warn">Recopiez-le sur papier avant de continuer.</div><button class="btn wide" type="button" data-g="enter">Ouvrir mes comptes</button>',true);
@@ -339,6 +345,7 @@ G.addEventListener('click',async e=>{const b=e.target.closest('[data-g]');if(!b)
   else if(g==='install')doInstall();
 });
 G.addEventListener('change',async e=>{const el=e.target;
+  if(el.name==='g-per'&&SU){SU.per=+el.value;gSetup2(!!SU.recover);return}
   if(el.id==='g-show'){['g-pw','g-pw2'].forEach(id=>{const i=$('#'+id);if(i)i.type=el.checked?'text':'password'})}
   else if(el.id==='g-vault'){const f=el.files[0];el.value='';if(!f)return;const v=await importVaultFile(f,'#g-err');if(!v)return;V=v;await Store.set('vault',v);lsSet('mc-lastuser',v.user);gLogin()}
   else if(el.id==='g-old'){const f=el.files[0];el.value='';if(!f)return;try{const o=JSON.parse(await f.text());if(!o||!Array.isArray(o.accounts))throw 0;finishSetup(norm(o))}catch(x){gErr('Ce fichier n’est pas une sauvegarde de l’ancienne appli.')}}
@@ -575,7 +582,7 @@ function rImpPrev(){
 /* ================= réglages ================= */
 function rReg(){
   const b=balances(today());
-  $('#sec-kv').innerHTML='<dt>Identifiant</dt><dd>'+esc(USER)+'</dd><dt>Second code</dt><dd>appli d’authentification, change toutes les heures</dd><dt>Dernier enregistrement</dt><dd>'+esc(fmtAt(V.saved))+'</dd>';
+  $('#sec-kv').innerHTML='<dt>Identifiant</dt><dd>'+esc(USER)+'</dd><dt>Second code</dt><dd>'+((V.per||PERIOD)>=120?'Aegis, change toutes les heures':'Microsoft Authenticator, change toutes les 30 secondes')+'</dd><dt>Dernier enregistrement</dt><dd>'+esc(fmtAt(V.saved))+'</dd>';
   $('#r-autolock').value=String(S.prefs.autolock||5);
   $('#last-export').textContent=S.prefs.lastExport?'Dernier fichier chiffré téléchargé le '+fmtAt(S.prefs.lastExport)+'.':'Aucun fichier chiffré téléchargé pour l’instant : pensez-y, c’est aussi votre sauvegarde.';
   $('#r-accs').innerHTML=S.accounts.length?S.accounts.map(a=>'<button class="row" type="button" data-act="acc-edit" data-id="'+esc(a.id)+'"><span><b>'+esc(a.name)+'</b><small>'+TYPES[a.type]+' · solde de départ '+eur(a.initial)+'</small></span><span class="num '+(b[a.id]<0?'neg':'')+'">'+eur(b[a.id])+'</span></button>').join(''):empty('Aucun compte.');
@@ -684,10 +691,12 @@ function pwForm(){
     asyncOk(async()=>{let raw;try{raw=await unwrapDek(o,V.pw,aadFor(V.user))}catch(e){return 'Mot de passe actuel incorrect.'}V.pw=await wrapDek(n,PW_ITER,raw,aadFor(V.user));raw.fill(0);await saveVault();toast('Mot de passe changé.')});return 'busy'},'Changer');
 }
 let NS=null;
+let NSper=PERIOD;
+const mfBox=per=>{const b32=b32enc(NS);return '<div class="callout"><ol class="gsteps">'+authSteps(per)+'</ol></div><div class="qr">'+qrSvg(otpUri(b32,USER,per))+'</div><details><summary class="lnk" style="display:inline">Saisie manuelle</summary><div class="secret" style="margin-top:8px">'+esc(b32.match(/.{1,4}/g).join(' '))+'</div><p class="hint">TOTP · SHA1 · 6 chiffres · période '+per+' secondes</p></details><div class="frow"><label for="f-code">Code affiché par '+appName(per)+'</label><input id="f-code" class="code" inputmode="numeric" maxlength="7" autocomplete="one-time-code"></div>'};
 function mfaForm(){
-  NS=rand(20);const b32=b32enc(NS);
-  openModal('Nouvelle appli de code','<p class="hint" style="margin:0">Scannez ce QR code avec Aegis (ou votre nouvelle appli), puis tapez le code affiché. L’ancien code ne marchera plus.</p><div class="qr">'+qrSvg(otpUri(b32,USER))+'</div><details><summary class="lnk" style="display:inline">Saisie manuelle</summary><div class="secret" style="margin-top:8px">'+esc(b32.match(/.{1,4}/g).join(' '))+'</div><p class="hint">TOTP · SHA1 · 6 chiffres · période 3600 secondes</p></details><div class="frow"><label for="f-code">Code affiché</label><input id="f-code" class="code" inputmode="numeric" maxlength="7" autocomplete="one-time-code"></div>',
-  ()=>{asyncOk(async()=>{if(!(await totpOk(NS,val('f-code'))))return 'Code incorrect.';V.mfa=await aesEnc(dataKey,NS,aadFor(V.user));NS.fill(0);NS=null;await saveVault();toast('Nouvelle appli de code enregistrée.')});return 'busy'},'Valider');
+  NS=rand(20);NSper=V.per||PERIOD;
+  openModal('Changer d’appli de code','<p class="hint" style="margin:0">Choisissez l’appli, scannez le QR code, puis tapez le code affiché. L’ancien code ne marchera plus.</p>'+perSeg('f-per',NSper)+'<div id="mf-box" class="mbody">'+mfBox(NSper)+'</div>',
+  ()=>{asyncOk(async()=>{if(!(await totpOk(NS,val('f-code'),NSper)))return 'Code incorrect.';V.mfa=await aesEnc(dataKey,NS,aadFor(V.user));V.per=NSper;NS.fill(0);NS=null;await saveVault();rReg();toast('Nouvelle appli de code enregistrée : '+appName(V.per)+'.')});return 'busy'},'Valider');
 }
 function rcForm(){
   openModal('Nouveau code de secours','<p class="hint" style="margin:0">L’ancien code de secours ne marchera plus. Confirmez avec votre mot de passe.</p><div class="frow"><label for="f-old">Mot de passe</label><input id="f-old" type="password" autocomplete="current-password"></div>',
@@ -752,6 +761,7 @@ $('#mbody').addEventListener('change',e=>{
   else if(id==='f-endm'){$('#r-endn').hidden=e.target.value!=='count';$('#r-endd').hidden=e.target.value!=='date'}
   else if(id==='f-credit'&&e.target.checked){if(CM.credits)$('#f-cat').value='credits';if(val('f-endm')==='none'){$('#f-endm').value='count';$('#r-endn').hidden=false;$('#r-endd').hidden=true}}
   else if(id==='f-date')updBack();
+  else if(e.target.name==='f-per'&&NS){NSper=+e.target.value;$('#mf-box').innerHTML=mfBox(NSper)}
 });
 let qT=null;
 $('#o-q').addEventListener('input',e=>{F.q=e.target.value;F.n=100;clearTimeout(qT);qT=setTimeout(rOpsList,150)});
