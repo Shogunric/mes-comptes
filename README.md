@@ -39,3 +39,12 @@ Réglages → « Télécharger le fichier chiffré », puis sur l'autre appareil
 - Courbe de l’accueil affichable pour tous les comptes ou un seul.
 - Bouton « + Prévoir » pour noter une dépense à venir ; ces opérations portent l’étiquette « 📌 prévue ».
 - Budget : les dépenses déjà prévues apparaissent en hachuré et sont déduites de ce qui reste.
+
+## Nouveautés 1.4.0 : synchronisation automatique entre appareils
+
+- Réglages → **Synchronisation entre appareils** : une copie **chiffrée** du coffre est rangée dans un dépôt GitHub **privé** (par exemple `mes-donnees`). Le PC et le téléphone se mettent à jour tout seuls : à l’ouverture, après chaque modification et toutes les minutes.
+- Seule la version chiffrée part sur GitHub : sans le mot de passe, personne ne peut la lire (ni GitHub, ni le créateur de l’appli).
+- **Ajouter un appareil** : un QR code à viser avec l’appareil photo du nouvel appareil, puis mot de passe + code. La clé GitHub voyage chiffrée dans le lien.
+- Fusion intelligente : chaque élément garde sa date de modification ; les suppressions sont reprises sur les autres appareils ; un changement de mot de passe ou d’appli de code s’applique partout.
+- Hors ligne, l’appli marche normalement et rattrape la synchro dès que la connexion revient.
+- Préparer GitHub (une seule fois) : un dépôt privé + une clé « fine-grained » limitée à ce dépôt, avec la seule permission **Contents : Read and write**. Mes comptes et Mes mots de passe peuvent partager le même dépôt et la même clé (deux fichiers différents).

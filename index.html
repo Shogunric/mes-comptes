@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#F7F4EE">
@@ -166,6 +166,12 @@ button.bar{cursor:pointer}button.bar:hover{background:var(--soft)}
 .rule{display:inline-flex;align-items:center;gap:.25rem;padding:.1rem .1rem .1rem .8rem;border-radius:99px;background:var(--soft);font-size:.88rem}
 .rule .ib{min-width:2.25rem;height:2.25rem}
 .uigrid{display:grid;gap:1rem;margin-top:.9rem}
+.syncst{font-size:.85rem;color:var(--brand-ink);padding:0 .4rem;font-weight:500}
+.side .syncst::before{content:"🔄 "}
+.syncst.warn{color:var(--neg)}
+dd.syncst{padding:0}
+.qrbig{width:min(18rem,100%)}
+.ghhelp{margin:.2rem 0}
 .uigrid .lab{font-weight:500;font-size:.95rem;margin:0 0 .35rem}
 .repbox{border:1.5px dashed var(--field);border-radius:16px;padding:.9rem;display:grid;gap:.9rem}
 .mnote{margin:0;border-radius:16px}
@@ -210,6 +216,7 @@ button.bar{cursor:pointer}button.bar:hover{background:var(--soft)}
     </nav>
     <div class="sfoot">
       <span class="store">Chiffré sur cet appareil</span>
+      <span class="syncst" hidden></span>
       <div class="btns"><button class="btn sm ghost icon" data-act="theme" type="button"></button><button class="btn sm ghost" data-act="lock" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>Verrouiller</button></div>
     </div>
   </aside>
@@ -305,9 +312,10 @@ button.bar{cursor:pointer}button.bar:hover{background:var(--soft)}
         <p class="hint">Vos données sont chiffrées (AES-256) avec une clé tirée de votre mot de passe. Personne, pas même le créateur de l’appli, ne peut les lire sans lui.</p>
       </div>
     </div>
+    <div class="panel" style="margin-top:1.25rem"><h2 style="margin-bottom:.7rem">🔄 Synchronisation entre appareils</h2><div id="sync-box"></div></div>
     <div class="grid2" style="margin-top:1.25rem">
       <div class="panel"><h2>📲 Transférer et sauvegarder</h2>
-        <p class="hint">Le fichier chiffré contient tout (comptes, opérations, réglages). Sans votre mot de passe, il est illisible.</p>
+        <p class="hint">Sans la synchronisation, ou comme sauvegarde : le fichier chiffré contient tout (comptes, opérations, réglages). Sans votre mot de passe, il est illisible.</p>
         <ol class="steps" style="margin-top:.8rem;font-size:.95rem"><li>Sur l’appareil à jour, touchez <b>Télécharger le fichier chiffré</b>.</li><li>Envoyez-le sur l’autre appareil (Google Drive, câble USB, e-mail à vous-même).</li><li>Sur l’autre appareil : Réglages → <b>Importer un fichier chiffré</b>.</li></ol>
         <div class="btns" style="margin-top:.9rem"><button class="btn sm" data-act="vault-export" type="button">Télécharger le fichier chiffré</button><label class="btn sm ghost" for="f-vault">Importer un fichier chiffré</label><input type="file" id="f-vault" accept=".json,application/json" class="vh"></div>
         <p class="hint" id="last-export"></p>

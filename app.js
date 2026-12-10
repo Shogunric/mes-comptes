@@ -1,7 +1,7 @@
 /* Mes comptes — appli locale chiffrée. Les données ne quittent jamais l'appareil. */
 'use strict';
 {
-const APPV='1.3.0';
+const APPV='1.4.0';
 /* ================= outils ================= */
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -106,7 +106,7 @@ const AUTH={3600:{t:'Aegis : code toutes les heures',d:'à installer, gratuit (G
 const perSeg=(name,per)=>'<div class="seg" role="radiogroup" aria-label="Appli de code">'+[3600,30].map(v=>'<label><input type="radio" name="'+name+'" value="'+v+'"'+(v===per?' checked':'')+'><span class="col">'+AUTH[v].t+'<small>'+AUTH[v].d+'</small></span></label>').join('')+'</div>';
 const authSteps=per=>per>=120?'<li>Installez <b>Aegis Authenticator</b> (gratuit, Google Play Store).</li><li>Dans Aegis, touchez <b>+</b> puis <b>Scanner un code QR</b>, et visez le carré ci-dessous.</li><li>Tapez ici le code à 6 chiffres qu’Aegis affiche.</li>':'<li>Ouvrez <b>Microsoft Authenticator</b>.</li><li>Touchez <b>+</b> (Ajouter un compte), puis <b>Autre compte (Google, Facebook, etc.)</b>, et visez le carré ci-dessous.</li><li>Tapez ici le code à 6 chiffres affiché sous « Mes comptes ».</li>';
 function otpUri(secretB32,user,per){per=per||PERIOD;const lab=encodeURIComponent('Mes comptes:'+user);return 'otpauth://totp/'+lab+'?secret='+secretB32+'&issuer='+encodeURIComponent('Mes comptes')+'&algorithm=SHA1&digits=6&period='+per}
-function qrSvg(text){try{const q=qrcode(0,'M');q.addData(text);q.make();return q.createSvgTag({cellSize:5,margin:2,scalable:true})}catch(e){return '<p class="err">QR code indisponible : utilisez la clé ci-dessous.</p>'}}
+function qrSvg(text,ecc){try{const q=qrcode(0,ecc||'M');q.addData(text);q.make();return q.createSvgTag({cellSize:5,margin:2,scalable:true})}catch(e){return '<p class="err">QR code indisponible : utilisez la clé ci-dessous.</p>'}}
 function fmtRc(s){return s.match(/.{1,4}/g).join('-')}
 function pwScore(p,user){let s=0;if(p.length>=10)s++;if(p.length>=14)s++;if(/[a-z]/.test(p)&&/[A-Z]/.test(p))s++;if(/\d/.test(p))s++;if(/[^A-Za-z0-9]/.test(p))s++;const low=p.toLowerCase();if(['motdepasse','password','azerty','qwerty','123456','soleil','bonjour'].some(w=>low.includes(w))||(user&&low.includes(user)))s=Math.min(s,1);if(/^(.)\1+$/.test(p))s=0;return Math.min(4,s)}
 const PW_TXT=['Trop faible','Faible','Moyen','Bon','Excellent'];
@@ -128,14 +128,14 @@ const DEF_CATS=[['logement','Logement','dep',700],['courses','Courses','dep',400
 const PROTECT=['virement','divers','autres_rev'];
 const ENSURE=['virement','divers','autres_rev','credits'];
 const DEF_RULES=[['CARREFOUR','courses'],['LECLERC','courses'],['AUCHAN','courses'],['LIDL','courses'],['INTERMARCHE','courses'],['ALDI','courses'],['MONOPRIX','courses'],['SUPER U','courses'],['TOTALENERGIES','transport'],['TOTAL','transport'],['ESSO','transport'],['SHELL','transport'],['SNCF','transport'],['PEAGE','transport'],['EDF','factures'],['ENGIE','factures'],['ORANGE','factures'],['FREE','factures'],['SFR','factures'],['BOUYGUES','factures'],['PHARMACIE','sante'],['DOCTOLIB','sante'],['NETFLIX','abos'],['SPOTIFY','abos'],['DISNEY','abos'],['AMAZON','shopping'],['LOYER','logement'],['ECHEANCE PRET','credits'],['CREDIT','credits'],['SALAIRE','salaire'],['CAF','aides'],['DGFIP','impots'],['IMPOT','impots']].map(([kw,cat])=>({kw,cat}));
-const blank=()=>({v:1,accounts:[{id:'cc',name:'Compte courant',type:'courant',initial:0}],cats:clone(DEF_CATS).map(c=>({...c,budget:0})),rules:clone(DEF_RULES),ops:[],recs:[],prefs:{autolock:5,lastExport:''}});
+const blank=()=>({v:1,accounts:[{id:'cc',name:'Compte courant',type:'courant',initial:0}],cats:clone(DEF_CATS).map(c=>({...c,budget:0})),rules:clone(DEF_RULES),ops:[],recs:[],prefs:{autolock:5,lastExport:''},gone:{}});
 
 /* ================= récurrentes ================= */
 const occDate=(r,m)=>m+'-'+pad(Math.min(r.day,+lastDay(m).slice(8)));
 function occs(r,fromM,toDate){const out=[];let m=r.start,g=0;while(m<fromM&&g<2000){m=addM(m,r.every);g++}while(g++<2000){if(r.end&&m>r.end)break;const d=occDate(r,m);if(d>toDate)break;out.push([m,d]);m=addM(m,r.every)}return out}
 const nextFrom=r=>r.done?addM(r.done,r.every):r.start;
 function genOcc(s,r,m,d){
-  const base='r-'+r.id+'-'+m,an=id=>(s.accounts.find(a=>a.id===id)||{name:'compte'}).name;
+  const base='r-'+r.id+'-'+m,an=id=>(s.accounts.find(a=>a.id===id)||{name:'compte'}).name,gn=s.gone||{};if(gn['ops:'+base]||gn['ops:'+base+'-a'])return 0;
   if(r.type==='vir'){if(s.ops.some(o=>o.id===base+'-a'))return 0;s.ops.push({id:base+'-a',date:d,label:r.label||'Virement vers '+an(r.to),amount:-r.amount,acc:r.acc,cat:'virement',link:base,rec:r.id},{id:base+'-b',date:d,label:r.label||'Virement depuis '+an(r.acc),amount:r.amount,acc:r.to,cat:'virement',link:base,rec:r.id});return 1}
   if(s.ops.some(o=>o.id===base))return 0;s.ops.push({id:base,date:d,label:r.label,amount:r.type==='dep'?-r.amount:r.amount,acc:r.acc,cat:r.cat,rec:r.id});return 1;
 }
@@ -146,13 +146,16 @@ const recSign=(r,acc)=>r.type==='rev'?(acc==null||r.acc===acc?r.amount:0):r.type
 function norm(o){
   const b=blank();if(!o||typeof o!=='object')return b;
   const arr=x=>Array.isArray(x)?x:[];const n=x=>{const v=+x;return isFinite(v)?v:0};const str=x=>typeof x==='string'?x:(x==null?'':String(x));
+  const ts=x=>{const v=Math.round(+x);return isFinite(v)&&v>0?v:0},U=x=>ts(x&&x.u)?{u:ts(x.u)}:{};
+  const P=o.prefs&&typeof o.prefs==='object'?o.prefs:{},sy=P.sync&&typeof P.sync==='object'&&P.sync.owner&&P.sync.repo&&P.sync.token?P.sync:null;
   const s={v:1,
-    accounts:arr(o.accounts).filter(a=>a&&a.id).map(a=>({id:str(a.id),name:str(a.name)||'Compte',type:TYPES[a.type]?a.type:'autre',initial:r2(n(a.initial))})),
-    cats:arr(o.cats).filter(c=>c&&c.id).map(c=>({id:str(c.id),name:str(c.name)||'Catégorie',kind:['dep','rev','int'].includes(c.kind)?c.kind:'dep',budget:Math.max(0,n(c.budget))})),
-    rules:Array.isArray(o.rules)?o.rules.filter(r=>r&&r.kw&&r.cat).map(r=>({kw:str(r.kw),cat:str(r.cat)})):clone(DEF_RULES),
-    ops:arr(o.ops).filter(x=>x&&x.id&&okd(x.date)).map(x=>{const r={id:str(x.id),date:x.date,label:str(x.label),amount:r2(n(x.amount)),acc:str(x.acc),cat:str(x.cat)||'divers'};if(x.link)r.link=str(x.link);if(x.note)r.note=str(x.note);if(x.rec)r.rec=str(x.rec);return r}),
-    recs:arr(o.recs).filter(r=>r&&r.id).map(r=>({id:str(r.id),label:str(r.label),amount:Math.abs(r2(n(r.amount))),type:['dep','rev','vir'].includes(r.type)?r.type:'dep',cat:str(r.cat)||'divers',acc:str(r.acc),to:str(r.to),day:Math.min(31,Math.max(1,Math.round(n(r.day))||1)),every:[1,3,6,12].includes(+r.every)?+r.every:1,start:okm(r.start)?r.start:ym(today()),end:okm(r.end)?r.end:'',credit:!!r.credit,done:okm(r.done)?r.done:'',active:r.active!==false})),
-    prefs:{autolock:[1,5,15,30].includes(+(o.prefs&&o.prefs.autolock))?+o.prefs.autolock:5,lastExport:str(o.prefs&&o.prefs.lastExport)}};
+    accounts:arr(o.accounts).filter(a=>a&&a.id).map(a=>({id:str(a.id),name:str(a.name)||'Compte',type:TYPES[a.type]?a.type:'autre',initial:r2(n(a.initial)),...U(a)})),
+    cats:arr(o.cats).filter(c=>c&&c.id).map(c=>({id:str(c.id),name:str(c.name)||'Catégorie',kind:['dep','rev','int'].includes(c.kind)?c.kind:'dep',budget:Math.max(0,n(c.budget)),...U(c)})),
+    rules:Array.isArray(o.rules)?o.rules.filter(r=>r&&r.kw&&r.cat).map(r=>({kw:str(r.kw),cat:str(r.cat),...U(r)})):clone(DEF_RULES),
+    ops:arr(o.ops).filter(x=>x&&x.id&&okd(x.date)).map(x=>{const r={id:str(x.id),date:x.date,label:str(x.label),amount:r2(n(x.amount)),acc:str(x.acc),cat:str(x.cat)||'divers'};if(x.link)r.link=str(x.link);if(x.note)r.note=str(x.note);if(x.rec)r.rec=str(x.rec);if(ts(x.u))r.u=ts(x.u);return r}),
+    recs:arr(o.recs).filter(r=>r&&r.id).map(r=>({id:str(r.id),label:str(r.label),amount:Math.abs(r2(n(r.amount))),type:['dep','rev','vir'].includes(r.type)?r.type:'dep',cat:str(r.cat)||'divers',acc:str(r.acc),to:str(r.to),day:Math.min(31,Math.max(1,Math.round(n(r.day))||1)),every:[1,3,6,12].includes(+r.every)?+r.every:1,start:okm(r.start)?r.start:ym(today()),end:okm(r.end)?r.end:'',credit:!!r.credit,done:okm(r.done)?r.done:'',active:r.active!==false,...U(r)})),
+    prefs:{autolock:[1,5,15,30].includes(+P.autolock)?+P.autolock:5,lastExport:str(P.lastExport),...U(P),...(sy?{sync:{owner:str(sy.owner),repo:str(sy.repo),token:str(sy.token),path:str(sy.path)||'mes-comptes.json'}}:{})},
+    gone:Object.fromEntries(Object.entries(o.gone&&typeof o.gone==='object'?o.gone:{}).filter(([k,v])=>k.includes(':')&&ts(v)).map(([k,v])=>[k,ts(v)]))};
   if(!s.cats.length)s.cats=clone(DEF_CATS);
   for(const id of ENSURE)if(!s.cats.some(c=>c.id===id))s.cats.push(clone(DEF_CATS.find(c=>c.id===id)));
   return s;
@@ -232,7 +235,8 @@ function projection(acc){
 async function saveVault(){if(!V)return;V.saved=new Date().toISOString();await Store.set('vault',V)}
 async function encData(){return aesEnc(dataKey,te.encode(JSON.stringify(S)),aadFor(V.user))}
 function save(){if(!S||!dataKey)return;setStore('Enregistrement…');clearTimeout(pendingSave);pendingSave=setTimeout(()=>{pendingSave=null;flush()},400)}
-function flush(){saving=saving.then(async()=>{if(!S||!dataKey)return;try{V.data=await encData();await saveVault();saveErr=false;setStore('Chiffré et enregistré sur cet appareil')}catch(e){saveErr=true;setStore('Échec de l’enregistrement',true)}});return saving}
+function flush(){saving=saving.then(async()=>{if(!S||!dataKey)return;try{const ch=stamp();V.data=await encData();await saveVault();saveErr=false;setStore('Chiffré et enregistré sur cet appareil');if(ch)markDirty()}catch(e){saveErr=true;setStore('Échec de l’enregistrement',true)}});return saving}
+function inSave(fn){const p=saving.then(fn);saving=p.catch(()=>{});return p}
 function setStore(t,warn){document.querySelectorAll('.store').forEach(e=>{e.textContent=t;e.classList.toggle('warn',!!warn)})}
 async function createVault(user,pw,secretU8,rcCode,data,per){
   const aad=aadFor(user),dek=rand(32);
@@ -244,6 +248,148 @@ async function createVault(user,pw,secretU8,rcCode,data,per){
   return{v,key};
 }
 function validVault(v){return v&&v.app==='mes-comptes'&&v.v===1&&v.user&&v.pw&&v.pw.salt&&v.rc&&v.mfa&&v.data}
+
+/* ================= synchronisation entre appareils (GitHub) =================
+   Chaque appareil garde son coffre chiffré. Avec la synchro, une COPIE CHIFFRÉE du coffre est rangée dans un
+   dépôt GitHub privé de l'utilisateur. Chaque enregistrement (opération, compte…) porte sa date de modification (u) ;
+   les suppressions laissent une trace (gone). La fusion garde la version la plus récente de chaque enregistrement. */
+const COLS=['accounts','cats','rules','ops','recs'],SYNC_FILE='mes-comptes.json',SYNC_LS='mc-sync';
+const rid=(c,r)=>c==='rules'?'kw:'+String(r.kw).toUpperCase().trim():r.id;
+let SNAP=null,PAIR=null,PAIRCFG=null,OTHER=null,PAIRLINK='';
+const syncSt={busy:false,again:false,timer:null,gen:0,kind:'',text:''};
+function snapOf(st){const m=new Map();COLS.forEach(c=>st[c].forEach(r=>{const {u,...x}=r;m.set(c+':'+rid(c,r),JSON.stringify(x))}));const {u,sync,lastExport,...pr}=st.prefs||{};m.set('prefs',JSON.stringify(pr));return m}
+function stamp(){
+  if(!S)return false;const now=Date.now(),cur=snapOf(S);let ch=false;if(!S.gone)S.gone={};
+  if(SNAP){const idx={};COLS.forEach(c=>{idx[c]=new Map(S[c].map(r=>[c+':'+rid(c,r),r]))});
+    cur.forEach((j,k)=>{if(SNAP.get(k)===j)return;ch=true;if(k==='prefs'){S.prefs.u=now;return}const r=idx[k.slice(0,k.indexOf(':'))].get(k);if(r)r.u=now;delete S.gone[k]});
+    SNAP.forEach((j,k)=>{if(k!=='prefs'&&!cur.has(k)){S.gone[k]=now;ch=true}})}
+  SNAP=cur;return ch;
+}
+function mergeData(L,R){
+  const gone={...(R.gone||{})};Object.entries(L.gone||{}).forEach(([k,t])=>{if(!(gone[k]>=t))gone[k]=t});
+  const lim=Date.now()-400*864e5;Object.keys(gone).forEach(k=>{if(gone[k]<lim)delete gone[k]});
+  const out={v:1,gone};
+  COLS.forEach(c=>{const m=new Map();L[c].forEach(r=>m.set(c+':'+rid(c,r),r));R[c].forEach(r=>{const k=c+':'+rid(c,r),ex=m.get(k);if(!ex||(r.u||0)>(ex.u||0))m.set(k,r)});
+    out[c]=[...m].filter(([k,r])=>{const g=gone[k];return !g||(!(c==='ops'&&r.rec)&&(r.u||0)>g)}).map(([,r])=>clone(r))});
+  out.recs.forEach(r=>[L,R].forEach(st=>{const x=st.recs.find(y=>y.id===r.id);if(x&&x.done>r.done)r.done=x.done}));
+  out.prefs={...((R.prefs.u||0)>(L.prefs.u||0)?R.prefs:L.prefs)};const sy=L.prefs.sync||R.prefs.sync;if(sy)out.prefs.sync=sy;else delete out.prefs.sync;out.prefs.lastExport=L.prefs.lastExport||'';
+  return out;
+}
+function canon(st){const o={};COLS.forEach(c=>{o[c]=st[c].map(r=>JSON.stringify(r)).sort()});o.gone=Object.keys(st.gone||{}).sort().map(k=>k+'='+st.gone[k]);const {sync,lastExport,...pr}=st.prefs||{};o.prefs=JSON.stringify(pr);return JSON.stringify(o)}
+function syncLocal(){try{return JSON.parse(localStorage.getItem(SYNC_LS)||'{}')||{}}catch(e){return{}}}
+function syncLocalSet(o){try{localStorage.setItem(SYNC_LS,JSON.stringify({...syncLocal(),...o}))}catch(e){}}
+const syncCfg=()=>S&&S.prefs&&S.prefs.sync&&S.prefs.sync.token?S.prefs.sync:null;
+const hm=d=>pad(d.getHours())+'h'+pad(d.getMinutes());
+const devName=()=>window.matchMedia&&matchMedia('(pointer:coarse)').matches?'téléphone':'ordinateur';
+const ghOwnerGuess=()=>/\.github\.io$/.test(location.hostname)?location.hostname.replace(/\.github\.io$/,''):'';
+function syncErr(code,st){const e=new Error(code);e.code=code;e.st=st;return e}
+function syncMsg(e){const c=e&&e.code||'net';return({net:'Pas de connexion à GitHub pour l’instant : la synchro reprendra toute seule.',auth:'Clé GitHub refusée ou expirée. Réglages → Synchronisation → « Changer la clé ».',perm:'La clé n’a pas le droit d’écrire dans ce dépôt : sur GitHub, donnez-lui l’accès « Contents : Read and write ».',norepo:'Dépôt introuvable : vérifiez votre nom GitHub, le nom du dépôt, et que la clé a bien accès à ce dépôt.',rate:'GitHub limite les demandes : nouvel essai dans quelques minutes.',format:'Le fichier sur GitHub n’est pas un coffre « Mes comptes ».',other:'Le coffre sur GitHub ne correspond pas à celui de cet appareil.'})[c]||('Erreur GitHub'+(e.st?' (code '+e.st+')':'')+' : nouvel essai plus tard.')}
+async function gh(cfg,method,path,body){
+  const sig=typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(25000):undefined;
+  const r=await fetch('https://api.github.com/repos/'+encodeURIComponent(cfg.owner)+'/'+encodeURIComponent(cfg.repo)+path,{method,cache:'no-store',headers:Object.assign({'Authorization':'Bearer '+cfg.token,'Accept':'application/vnd.github+json'},body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined,signal:sig});
+  let j=null;try{j=await r.json()}catch(e){}return{status:r.status,j};
+}
+async function readRemote(cfg){
+  const r=await gh(cfg,'GET','/contents/'+encodeURIComponent(cfg.path));
+  if(r.status===404){const q=await gh(cfg,'GET','');if(q.status===200)return{missing:true};if(q.status===401)throw syncErr('auth');throw syncErr('norepo')}
+  if(r.status===401)throw syncErr('auth');
+  if(r.status===403||r.status===429)throw syncErr(r.status===429||/rate limit/i.test(r.j&&r.j.message||'')?'rate':'perm',r.status);
+  if(r.status!==200||!r.j||!r.j.sha)throw syncErr('http',r.status);
+  let b64=r.j.encoding==='base64'?r.j.content||'':'';
+  if(!b64){const bl=await gh(cfg,'GET','/git/blobs/'+r.j.sha);if(bl.status!==200||!bl.j)throw syncErr('http',bl.status);b64=bl.j.content||''}
+  try{return{v:JSON.parse(td.decode(b64u8(b64.replace(/\s/g,'')))),sha:r.j.sha}}catch(e){throw syncErr('format')}
+}
+async function writeRemote(cfg,v,sha){
+  const body={message:'Mes comptes : synchro depuis '+devName(),content:u8b64(te.encode(JSON.stringify(v)))};if(sha)body.sha=sha;
+  const r=await gh(cfg,'PUT','/contents/'+encodeURIComponent(cfg.path),body);
+  if((r.status===200||r.status===201)&&r.j&&r.j.content)return r.j.content.sha;
+  if(r.status===409||r.status===422)return null;
+  if(r.status===401)throw syncErr('auth');if(r.status===403||r.status===404)throw syncErr('perm',r.status);
+  throw syncErr('http',r.status);
+}
+function setSync(kind,text){syncSt.kind=kind;syncSt.text=text;document.querySelectorAll('.syncst').forEach(e=>{e.textContent=text;e.classList.toggle('warn',kind==='warn'||kind==='other')});if(S&&view()==='reglages'&&kind==='other')rSync()}
+function markDirty(){syncSt.gen++;syncLocalSet({dirty:true});syncSoon(4000)}
+function syncSoon(ms){if(!syncCfg())return;clearTimeout(syncSt.timer);syncSt.timer=setTimeout(()=>syncNow(),ms||4000)}
+function syncDone(sha,g0){syncLocalSet(Object.assign({sha,at:Date.now()},syncSt.gen===g0?{dirty:false}:{}))}
+async function syncNow(){
+  const cfg=syncCfg();if(!cfg||!S||!dataKey)return;
+  if(syncSt.busy){syncSt.again=true;return}
+  syncSt.busy=true;clearTimeout(syncSt.timer);const was=syncSt.kind;let news=false,secNews=false;
+  try{
+    if(navigator.onLine===false)throw syncErr('net');
+    setSync('busy','Synchronisation…');
+    for(let i=0;i<4;i++){
+      if(pendingSave){clearTimeout(pendingSave);pendingSave=null}
+      await flush();if(!S)return;
+      const loc=syncLocal(),rem=await readRemote(cfg);if(!S)return;
+      if(rem.missing){const g0=syncSt.gen,sha=await writeRemote(cfg,V,null);if(!sha)continue;syncDone(sha,g0);break}
+      const rv=rem.v;if(!validVault(rv))throw syncErr('format');
+      if(rem.sha===loc.sha){if(!loc.dirty){syncLocalSet({at:Date.now()});break}const g0=syncSt.gen,sha=await writeRemote(cfg,V,rem.sha);if(!sha)continue;syncDone(sha,g0);break}
+      if(rv.user!==V.user)throw syncErr('other');
+      let R;try{R=norm(JSON.parse(td.decode(await aesDec(dataKey,rv.data,aadFor(V.user)))))}catch(e){throw syncErr('other')}
+      let push=false,g0=0;
+      await inSave(async()=>{if(!S)return;stamp();const before=canon(S),M=norm(mergeData(S,R)),after=canon(M);
+        if((rv.sec||0)>(V.sec||0)){['pw','rc','mfa','per','sec'].forEach(k=>{if(rv[k]!==undefined)V[k]=rv[k]});secNews=true}
+        if(after!==before)news=true;
+        S=M;CM=catMap();SNAP=snapOf(S);V.data=await encData();await saveVault();
+        push=after!==canon(R)||(V.sec||0)>(rv.sec||0);g0=syncSt.gen});
+      if(!S)return;
+      if(!push){syncDone(rem.sha,g0);break}
+      const sha=await writeRemote(cfg,V,rem.sha);if(!sha)continue;syncDone(sha,g0);break;
+    }
+    setSync('ok','Synchronisé à '+hm(new Date()));
+    if(news){refocus(render);toast('Mis à jour avec vos autres appareils ✓')}
+    if(secNews)setTimeout(()=>toast('Mot de passe ou code changé sur un autre appareil : il servira au prochain déverrouillage.'),news?3500:0);
+  }catch(e){const k=e&&e.code==='other'?'other':(!e||!e.code||e.code==='net')?'off':'warn',m=syncMsg(e&&e.code?e:syncErr('net'));setSync(k,m);if(k!=='off'&&was!==k&&S)toast(m)}
+  finally{syncSt.busy=false;if(syncSt.again){syncSt.again=false;syncSoon(1500)}}
+}
+/* lien « ajouter un appareil » : nom du dépôt + clé GitHub chiffrée avec le coffre ; il faut le mot de passe pour s'en servir */
+const b64url=x=>x.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64url=x=>{x=String(x).replace(/-/g,'+').replace(/_/g,'/');while(x.length%4)x+='=';return x};
+async function pairLink(){const c=syncCfg(),t=await aesEnc(dataKey,te.encode(c.token),aadFor(V.user)),w=V.pw;
+  const f=['1',c.owner,c.repo,V.user,b64url(w.salt),String(w.iter),b64url(w.iv),b64url(w.ct),b64url(t.iv),b64url(t.ct)].map(x=>encodeURIComponent(x).replace(/\./g,'%2E'));
+  return location.origin+location.pathname.replace(/[^/]*$/,'')+'#lien='+f.join('.');}
+function readPair(){const h=location.hash;if(!h.startsWith('#lien='))return null;
+  try{const f=h.slice(6).split('.').map(x=>decodeURIComponent(x));if(f[0]!=='1'||f.length!==10)return null;const [,owner,repo,user,salt,iter,iv,ct,tiv,tct]=f;
+    return{owner,repo,user:normUser(user),w:{salt:unb64url(salt),iter:+iter||PW_ITER,iv:unb64url(iv),ct:unb64url(ct)},t:{iv:unb64url(tiv),ct:unb64url(tct)}}}catch(e){return null}}
+/* cet appareil passe sur le coffre de GitHub ; ses propres données y sont ajoutées (rien n'est perdu) */
+async function adoptRemote(cfg,rem,raw){
+  const rv=rem.v,aad=aadFor(rv.user),key=await importDek(raw);raw.fill(0);
+  const R=norm(JSON.parse(td.decode(await aesDec(key,rv.data,aad))));
+  if(S)stamp();const M=norm(mergeData(R,S?clone(S):R));M.prefs.sync=cfg;
+  const nv={...rv,data:await aesEnc(key,te.encode(JSON.stringify(M)),aad),saved:new Date().toISOString()};
+  const sha=await writeRemote(cfg,nv,rem.sha);if(!sha)return 'Le coffre sur GitHub vient de changer : réessayez.';
+  await Store.set('vault',nv);syncLocalSet({sha,dirty:false,at:Date.now()});V=nv;lsSet('mc-lastuser',nv.user);
+  clearDom();gLogin('Cet appareil utilise maintenant le coffre synchronisé. Connectez-vous avec l’identifiant, le mot de passe et le code de votre autre appareil.');
+}
+function afterEnterSync(){
+  if(PAIRCFG){const c=PAIRCFG;PAIRCFG=null;if(!S.prefs.sync||S.prefs.sync.token!==c.token){S.prefs.sync=c;save()}setTimeout(()=>toast('Synchronisation activée sur cet appareil ✓'),300)}
+  else if(PAIR){const P=PAIR;PAIR=null;pairExisting(P)}
+  if(syncCfg())syncSoon(500);
+}
+async function pairExisting(P){
+  let token=null;if(P.user===V.user){try{token=td.decode(await aesDec(dataKey,P.t,aadFor(V.user)))}catch(e){}}
+  if(token){S.prefs.sync={owner:P.owner,repo:P.repo,path:SYNC_FILE,token};save();syncLocalSet({sha:'',dirty:true});toast('Synchronisation activée sur cet appareil ✓');if(view()==='reglages')rReg();syncSoon(300);return}
+  openModal('Cet appareil a son propre coffre','<p class="m0">Le lien vient du coffre de votre autre appareil, qui est différent de celui d’ici. Cet appareil peut <b>passer sur le coffre de votre autre appareil</b> : ses comptes et opérations y seront <b>ajoutés</b>, rien n’est perdu.</p><div class="frow"><label for="f-opw">Mot de passe de votre autre appareil</label><input id="f-opw" type="password" autocomplete="current-password"></div><p class="hint m0">Dépôt GitHub du lien : <b>'+esc(P.owner+'/'+P.repo)+'</b>. Ne continuez que si ce QR code vient de <b>votre propre</b> appareil. Ensuite, vous vous connecterez avec l’identifiant, le mot de passe et le code de l’autre appareil.</p>',
+    ()=>{asyncOk(async()=>{let raw,cfg;try{raw=await unwrapDek(val('f-opw'),P.w,aadFor(P.user));const k=await importDek(raw);cfg={owner:P.owner,repo:P.repo,path:SYNC_FILE,token:td.decode(await aesDec(k,P.t,aadFor(P.user)))}}catch(e){return 'Mot de passe incorrect.'}
+      let rem;try{rem=await readRemote(cfg)}catch(e){raw.fill(0);return syncMsg(e)}if(rem.missing||!validVault(rem.v)){raw.fill(0);return 'Aucun coffre sur GitHub pour l’instant : sur l’autre appareil, touchez « Synchroniser maintenant ».'}
+      return adoptRemote(cfg,rem,raw)});return 'busy'},'Passer sur ce coffre');
+}
+function gPair(){
+  const P=PAIR;
+  showGate(head('Connecter cet appareil 🔄','Ce lien vient de votre autre appareil. Tapez votre mot de passe : vos comptes vont être récupérés, puis resteront synchronisés tout seuls.')+
+    '<form id="g-form" class="frow" style="gap:12px" novalidate><div class="callout info">Dépôt GitHub : <b>'+esc(P.owner+'/'+P.repo)+'</b>. Ne continuez que si ce QR code vient de <b>votre propre</b> appareil.</div><div class="frow"><label for="g-user">Identifiant</label><input id="g-user" value="'+esc(P.user)+'" readonly></div><div class="frow"><label for="g-pw">Mot de passe</label><input id="g-pw" type="password" autocomplete="current-password"></div><p class="err" id="g-err"></p><button class="btn wide" type="submit" id="g-go">Récupérer mes comptes</button></form><div class="gfoot"><button class="lnk" type="button" data-g="welcome">Annuler</button></div>');
+  setTimeout(()=>{const x=$('#g-pw');if(x)x.focus()},40);
+  G.querySelector('#g-form').onsubmit=async e=>{e.preventDefault();if(guard.wait())return gErr('Trop d’essais : patientez '+guard.wait()+' s.');
+    const pw=val('g-pw'),b=$('#g-go'),fail=t=>{b.disabled=false;b.textContent='Récupérer mes comptes';return gErr(t)};if(!pw)return gErr('Tapez votre mot de passe.');
+    b.disabled=true;b.textContent='Vérification…';
+    let key,cfg;try{const raw=await unwrapDek(pw,P.w,aadFor(P.user));key=await importDek(raw);raw.fill(0);cfg={owner:P.owner,repo:P.repo,path:SYNC_FILE,token:td.decode(await aesDec(key,P.t,aadFor(P.user)))}}catch(x){guard.fail();return fail('Mot de passe incorrect.')}
+    guard.ok();b.textContent='Récupération sur GitHub…';
+    let rem;try{rem=await readRemote(cfg)}catch(x){return fail(syncMsg(x))}
+    if(rem.missing||!validVault(rem.v))return fail('Aucun coffre sur GitHub pour l’instant. Sur l’autre appareil, touchez « Synchroniser maintenant », puis réessayez.');
+    let sec;try{sec=await aesDec(key,rem.v.mfa,aadFor(rem.v.user))}catch(x){return fail('Le coffre sur GitHub a changé depuis ce QR code : affichez-en un nouveau sur l’autre appareil.')}
+    V=rem.v;await Store.set('vault',V);lsSet('mc-lastuser',V.user);syncLocalSet({sha:rem.sha,dirty:false,at:Date.now()});PAIRCFG=cfg;PAIR=null;LG={key,sec};gMfa()};
+}
 
 /* ================= écrans d'accès ================= */
 const G=$('#gcard');let SU=null,LG=null,gateTimer=null;
@@ -315,7 +461,7 @@ async function finishSetup(data){
 }
 function gLogin(msg,typed){
   LG=null;const w=guard.wait();
-  showGate(head('Bonjour 👋','Ouvrez votre coffre pour voir vos comptes.')+
+  showGate(head('Bonjour 👋','Ouvrez votre coffre pour voir vos comptes.')+(PAIR?'<div class="callout info">🔄 Lien de synchronisation reçu : connectez-vous pour l’activer sur cet appareil.</div>':'')+
     '<form id="g-form" class="frow" style="gap:12px" novalidate><div class="frow"><label for="g-user">Identifiant</label><input id="g-user" autocomplete="username" autocapitalize="none" spellcheck="false" value="'+esc(typed||lsGet('mc-lastuser')||'')+'"></div>'+
     '<div class="frow"><label for="g-pw">Mot de passe</label><input id="g-pw" type="password" autocomplete="current-password"></div><p class="err" id="g-err">'+esc(msg||'')+'</p>'+
     '<button class="btn wide" type="submit" id="g-go"'+(w?' disabled':'')+'>'+(w?'Patientez '+w+' s':'Continuer')+'</button></form>'+
@@ -359,8 +505,8 @@ async function finishRecover(){
   const aad=aadFor(V.user),raw=SU.dekRaw,key=await importDek(raw);
   V.pw=await wrapDek(SU.pw,PW_ITER,raw,aad);
   SU.rc=b32enc(rand(20));V.rc=await wrapDek(SU.rc,RC_ITER,raw,aad);raw.fill(0);
-  V.mfa=await aesEnc(key,SU.secret,aad);V.per=SU.per||PERIOD;
-  const d=await aesDec(key,V.data,aad);S=norm(JSON.parse(td.decode(d)));dataKey=key;USER=V.user;await saveVault();
+  V.mfa=await aesEnc(key,SU.secret,aad);V.per=SU.per||PERIOD;V.sec=Date.now();
+  const d=await aesDec(key,V.data,aad);S=norm(JSON.parse(td.decode(d)));dataKey=key;USER=V.user;await saveVault();syncLocalSet({dirty:true});
   const rc=SU.rc;SU=null;
   showGate(head('C’est réparé','Nouveau mot de passe et nouveau code enregistrés. Voici votre <b>nouveau</b> code de secours (l’ancien ne marche plus) :')+'<div class="secret big">'+esc(fmtRc(rc))+'</div><div class="callout warn">Recopiez-le sur papier avant de continuer.</div><button class="btn wide" type="button" data-g="enter">Ouvrir mes comptes</button>',true);
 }
@@ -373,7 +519,7 @@ const installBtn=(sm)=>'<button class="'+(sm?'lnk':'btn ghost wide')+'" type="bu
 async function doInstall(){if(!deferredInstall)return;deferredInstall.prompt();try{await deferredInstall.userChoice}catch(e){}deferredInstall=null;document.querySelectorAll('[data-g="install"]').forEach(b=>b.hidden=true);const i=$('#inst');if(i)i.hidden=true}
 
 G.addEventListener('click',async e=>{const b=e.target.closest('[data-g]');if(!b)return;const g=b.dataset.g;
-  if(g==='setup'){SU={};gSetup1(false)}else if(g==='welcome'){SU=null;gWelcome()}else if(g==='login'){SU=null;gLogin()}else if(g==='recover')gRecover();
+  if(g==='setup'){SU={};gSetup1(false)}else if(g==='welcome'){SU=null;PAIR=null;gWelcome()}else if(g==='login'){SU=null;gLogin()}else if(g==='recover')gRecover();
   else if(g==='copy-rc'){try{await navigator.clipboard.writeText(fmtRc(SU.rc));b.textContent='Copié'}catch(x){b.textContent='Copie impossible : recopiez à la main'}}
   else if(g==='setup4'){if(!checked('g-ok'))return gErr('Cochez la case pour confirmer que vous avez noté le code.');gSetup4()}
   else if(g==='start-blank')finishSetup(blank());
@@ -383,7 +529,7 @@ G.addEventListener('click',async e=>{const b=e.target.closest('[data-g]');if(!b)
 G.addEventListener('change',async e=>{const el=e.target;
   if(el.name==='g-per'&&SU){SU.per=+el.value;gSetup2(!!SU.recover);return}
   if(el.id==='g-show'){['g-pw','g-pw2'].forEach(id=>{const i=$('#'+id);if(i)i.type=el.checked?'text':'password'})}
-  else if(el.id==='g-vault'){const f=el.files[0];el.value='';if(!f)return;const v=await importVaultFile(f,'#g-err');if(!v)return;V=v;await Store.set('vault',v);lsSet('mc-lastuser',v.user);gLogin()}
+  else if(el.id==='g-vault'){const f=el.files[0];el.value='';if(!f)return;const v=await importVaultFile(f,'#g-err');if(!v)return;V=v;await Store.set('vault',v);lsSet('mc-lastuser',v.user);syncLocalSet({sha:'',dirty:true});gLogin()}
   else if(el.id==='g-old'){const f=el.files[0];el.value='';if(!f)return;try{const o=JSON.parse(await f.text());if(!o||!Array.isArray(o.accounts))throw 0;finishSetup(norm(o))}catch(x){gErr('Ce fichier n’est pas une sauvegarde de l’ancienne appli.')}}
 });
 G.addEventListener('input',e=>{if(e.target.id==='g-pw'&&$('#g-meter')){const sc=pwScore(e.target.value,SU&&SU.user||normUser(val('g-user')));const m=$('#g-meter');m.style.width=(e.target.value?(sc+1)*20:0)+'%';m.style.background=sc>=3?'var(--brand)':sc>=2?'var(--acc-fill)':'var(--neg-fill)';$('#g-pwtxt').textContent=e.target.value?'Solidité : '+PW_TXT[sc]:'Au moins 10 caractères.'}});
@@ -391,22 +537,25 @@ G.addEventListener('input',e=>{if(e.target.id==='g-pw'&&$('#g-meter')){const sc=
 /* ================= entrer / verrouiller ================= */
 function enterApp(){
   clearInterval(gateTimer);$('#gate').hidden=true;$('#app').hidden=false;G.innerHTML='';
-  CM=catMap();lastAct=Date.now();
+  CM=catMap();lastAct=Date.now();SNAP=snapOf(S);
   const n=runRecurring();if(n){save();setTimeout(()=>toast(n+' opération'+(n>1?'s récurrentes ajoutées':' récurrente ajoutée')+' depuis votre dernière visite'),400)}
-  render();setStore('Chiffré et enregistré sur cet appareil');
+  render();setStore('Chiffré et enregistré sur cet appareil');afterEnterSync();
 }
 async function lock(reason){
   if(!S)return;if(pendingSave){clearTimeout(pendingSave);pendingSave=null;await flush()}else await saving;
-  clearDom();gLogin(reason||'');
+  if(S&&syncCfg()&&syncLocal().dirty&&navigator.onLine!==false){try{await Promise.race([syncNow(),sleep(6000)])}catch(e){}}
+  if(!S)return;clearDom();gLogin(reason||'');
 }
 function clearDom(){
-  S=null;dataKey=null;CM={};imp=null;histData=[];geo=null;HACC=null;closeModal();setMore(false);$('#toast').hidden=true;document.title='Mes comptes';
-  ['h-hello','h-accsel','h-total','h-sub','h-kpis','a-accs','a-plan','a-cats','a-up','a-last','o-tot','o-list','o-acc','o-cat','o-m','rc-sum','rc-list','rc-up','b-sum','b-plan','b-cats','b-6m','b-rev','imp','r-accs','r-rules','sec-kv','s-hist','last-export'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=''});
+  S=null;dataKey=null;CM={};imp=null;histData=[];geo=null;HACC=null;SNAP=null;clearTimeout(syncSt.timer);syncSt.kind='';syncSt.text='';closeModal();setMore(false);$('#toast').hidden=true;document.title='Mes comptes';
+  ['sync-box','h-hello','h-accsel','h-total','h-sub','h-kpis','a-accs','a-plan','a-cats','a-up','a-last','o-tot','o-list','o-acc','o-cat','o-m','rc-sum','rc-list','rc-up','b-sum','b-plan','b-cats','b-6m','b-rev','imp','r-accs','r-rules','sec-kv','s-hist','last-export'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=''});
   $('#o-q').value='';Object.assign(F,{q:'',acc:'',cat:'',m:'',n:100});
 }
 ['pointerdown','keydown','wheel','touchstart'].forEach(ev=>addEventListener(ev,()=>{lastAct=Date.now()},{passive:true}));
 setInterval(()=>{if(S&&Date.now()-lastAct>(S.prefs.autolock||5)*60e3)lock('Verrouillée automatiquement après '+S.prefs.autolock+' min sans utilisation.')},10000);
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S){if(Date.now()-lastAct>(S.prefs.autolock||5)*60e3)lock('Verrouillée automatiquement.');else tick()}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S){if(Date.now()-lastAct>(S.prefs.autolock||5)*60e3)lock('Verrouillée automatiquement.');else{tick();syncSoon(600)}}});
+setInterval(()=>{if(S&&syncCfg()&&document.visibilityState==='visible'&&!syncSt.busy)syncNow()},60000);
+addEventListener('online',()=>{if(S)syncSoon(800)});
 
 /* ================= interface : outils ================= */
 let undoFn=null,toastT=null;
@@ -674,9 +823,55 @@ function rReg(){
   $('#r-cat').innerHTML=catOptsAll('');
   $('#r-rules').innerHTML=S.rules.length?S.rules.map((r,i)=>'<span class="rule"><b>'+esc(r.kw)+'</b> → '+esc(catName(r.cat))+'<button class="ib" type="button" data-act="rule-del" data-id="'+i+'" aria-label="Supprimer la règle '+esc(r.kw)+'" title="Supprimer">×</button></span>').join(''):empty('Aucune règle.');
   $('#inst').hidden=!deferredInstall;
-  $('#ver').textContent='Version '+APPV+' · fonctionne aussi sans internet.';syncUi();
+  $('#ver').textContent='Version '+APPV+' · fonctionne aussi sans internet.';syncUi();rSync();
 }
 
+function ghHelp(){
+  const o=ghOwnerGuess(),tok='https://github.com/settings/personal-access-tokens/new?name=Mes+applis&description=Synchro+Mes+comptes+et+Mes+mots+de+passe&expires_in=366&contents=write'+(o?'&target_name='+encodeURIComponent(o):''),
+    repo='https://github.com/new?name=mes-donnees&visibility=private&description=Copies+chiffr%C3%A9es+de+mes+applis';
+  return '<details class="ghhelp"><summary class="lnk" style="display:inline">Comment préparer GitHub ? (5 minutes, une seule fois)</summary><ol class="steps" style="margin-top:.8rem;font-size:.95rem">'+
+  '<li><b>Créer le dossier privé.</b> <a class="btn sm ghost" href="'+repo+'" target="_blank" rel="noopener">Ouvrir GitHub : nouveau dépôt</a><br>Vérifiez : nom <b>mes-donnees</b>, case <b>Private</b> cochée, et cochez <b>Add a README file</b>. Puis <b>Create repository</b>.</li>'+
+  '<li><b>Créer la clé.</b> <a class="btn sm ghost" href="'+tok+'" target="_blank" rel="noopener">Ouvrir GitHub : nouvelle clé</a><br>La page est déjà remplie (nom, durée d’un an, permission <b>Contents : Read and write</b>). Il reste à choisir, dans <b>Repository access</b> : <b>Only select repositories</b> → <b>mes-donnees</b>.</li>'+
+  '<li>Touchez <b>Generate token</b>, puis copiez la clé : elle commence par <b>github_pat_</b> et ne s’affiche qu’une fois. Collez-la ici, dans « Activer la synchronisation ».</li>'+
+  '<li>Dans un an, GitHub vous préviendra par e-mail avant l’expiration : il suffira de créer une nouvelle clé et de la coller dans « Changer la clé ».</li></ol></details>';
+}
+function rSync(){
+  const box=$('#sync-box');if(!box||!S)return;const c=syncCfg(),loc=syncLocal();
+  document.querySelectorAll('.side .syncst').forEach(e=>{e.hidden=!c;if(c&&!e.textContent)e.textContent=syncSt.text||'Synchro activée'});
+  if(!c){box.innerHTML='<p class="m0">Vos comptes se mettent à jour <b>tout seuls</b> sur le PC et le téléphone, grâce à un dossier privé de votre GitHub. Seule une copie <b>chiffrée</b> y est envoyée : même GitHub ne peut pas la lire.</p><div class="btns" style="margin:.9rem 0 .4rem"><button class="btn sm" type="button" data-act="sync-setup">Activer la synchronisation</button></div>'+ghHelp();return}
+  box.innerHTML='<dl class="kv"><dt>Dépôt GitHub</dt><dd>'+esc(c.owner+'/'+c.repo)+' (privé)</dd><dt>État</dt><dd class="syncst'+(syncSt.kind==='warn'||syncSt.kind==='other'?' warn':'')+'">'+esc(syncSt.text||(loc.at?'Synchronisé le '+fmtAt(new Date(loc.at).toISOString()):'Pas encore synchronisé'))+'</dd></dl>'+
+    (syncSt.kind==='other'?'<div class="callout warn" style="margin-top:.8rem">Le coffre sur GitHub ne correspond pas à celui de cet appareil. <button class="lnk" type="button" data-act="sync-resolve">Régler le problème</button></div>':'')+
+    '<div class="btns" style="margin-top:.9rem"><button class="btn sm" type="button" data-act="sync-now">Synchroniser maintenant</button><button class="btn sm ghost" type="button" data-act="sync-pair">📱 Ajouter un appareil</button><button class="btn sm ghost" type="button" data-act="sync-setup">Changer la clé</button><button class="btn sm ghost danger" type="button" data-act="sync-off">Arrêter sur cet appareil</button></div>'+
+    '<p class="hint">Pour un nouvel appareil : touchez « Ajouter un appareil », puis visez le QR code avec l’appareil photo du nouvel appareil. La synchro se fait à l’ouverture, après chaque modification et toutes les minutes.</p>';
+}
+function syncForm(){
+  const c=syncCfg()||{};
+  openModal(c.token?'Changer la clé GitHub':'Activer la synchronisation','<p class="hint m0">Remplissez avec ce que vous avez préparé sur GitHub.</p>'+ghHelp()+
+    '<div class="two"><div class="frow"><label for="f-gho">Votre nom GitHub</label><input id="f-gho" autocapitalize="none" autocomplete="off" spellcheck="false" value="'+esc(c.owner||ghOwnerGuess())+'"></div><div class="frow"><label for="f-ghr">Nom du dépôt privé</label><input id="f-ghr" autocapitalize="none" autocomplete="off" spellcheck="false" value="'+esc(c.repo||'mes-donnees')+'"></div></div>'+
+    '<div class="frow"><label for="f-ght">Clé d’accès GitHub</label><input id="f-ght" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></div>'+
+    '<p class="hint m0">La clé est rangée dans votre coffre chiffré. Elle ne sert qu’à parler avec GitHub.</p>',
+    ()=>{const owner=val('f-gho').trim(),repo=val('f-ghr').trim(),token=val('f-ght').trim()||c.token||'';
+      if(!/^[A-Za-z0-9-]{1,39}$/.test(owner))return 'Nom GitHub invalide (lettres, chiffres et tirets).';if(!/^[A-Za-z0-9._-]{1,100}$/.test(repo))return 'Nom de dépôt invalide.';if(token.length<20)return 'Collez la clé d’accès créée sur GitHub (elle commence par github_pat_).';
+      asyncOk(async()=>syncConnect({owner,repo,token,path:SYNC_FILE}));return 'busy'},c.token?'Enregistrer':'Activer');
+}
+async function syncConnect(cfg){
+  let rem;try{rem=await readRemote(cfg)}catch(e){return syncMsg(e)}
+  if(!rem.missing){let same=false;const rv=rem.v;if(validVault(rv)&&rv.user===V.user){try{await aesDec(dataKey,rv.data,aadFor(V.user));same=true}catch(e){}}if(!same){setTimeout(()=>otherForm(cfg,rem),80);return}}
+  S.prefs.sync=cfg;await flush();syncLocalSet({sha:'',dirty:true});rReg();toast('Synchronisation activée ✓');syncSoon(100);
+}
+function otherForm(cfg,rem){
+  OTHER={cfg,rem};const rv=rem.v||{};
+  openModal('Un autre coffre est déjà sur GitHub','<p class="m0">Le dépôt <b>'+esc(cfg.owner+'/'+cfg.repo)+'</b> contient déjà un coffre « Mes comptes » qui ne vient pas de cet appareil (identifiant <b>'+esc(rv.user||'?')+'</b>, enregistré le '+esc(fmtAt(rv.saved))+').</p>'+
+    '<p class="m0"><b>Le plus courant</b> : utiliser celui de GitHub. Les comptes et opérations de cet appareil y sont <b>ajoutés</b>, rien n’est perdu.</p><div class="frow"><label for="f-opw">Mot de passe de ce coffre (celui de votre autre appareil)</label><input id="f-opw" type="password" autocomplete="current-password"></div>'+
+    '<details><summary class="lnk" style="display:inline">Autre choix : remplacer le coffre de GitHub par celui d’ici</summary><p class="hint">Vos autres appareils devront ensuite être reconnectés avec « Ajouter un appareil ».</p><button class="btn sm ghost danger" type="button" data-act="sync-overwrite">Remplacer celui de GitHub</button></details>',
+    ()=>{asyncOk(async()=>{if(!validVault(rv))return 'Ce fichier n’est pas un coffre « Mes comptes » : utilisez plutôt « Remplacer celui de GitHub ».';let raw;try{raw=await unwrapDek(val('f-opw'),rv.pw,aadFor(rv.user))}catch(e){return 'Mot de passe incorrect.'}return adoptRemote(cfg,rem,raw)});return 'busy'},'Utiliser celui de GitHub');
+}
+async function pairForm(){
+  let link;try{link=await pairLink()}catch(e){toast('Impossible de créer le lien.');return}PAIRLINK=link;
+  openModal('📱 Ajouter un appareil','<ol class="steps"><li>Sur le nouvel appareil, ouvrez l’<b>appareil photo</b> et visez ce QR code.</li><li>Touchez le lien qui apparaît : l’appli s’ouvre.</li><li>Tapez votre <b>mot de passe</b>, puis le <b>code</b> de votre appli de codes. C’est tout !</li></ol><div class="qr qrbig">'+qrSvg(link,'L')+'</div>'+
+    '<div class="btns" style="justify-content:center"><button class="btn sm ghost" type="button" data-act="pair-copy">Copier le lien</button>'+(navigator.share?'<button class="btn sm ghost" type="button" data-act="pair-share">Envoyer le lien</button>':'')+'</div>'+
+    '<div class="callout warn">Avec ce QR code <b>et</b> votre mot de passe, on peut ouvrir votre coffre : ne le montrez à personne d’autre.</div>',()=>{},'Fermer',false,true);
+}
 /* ================= formulaires ================= */
 function repFields(r){
   const mode=r&&r.end?'date':'none';
@@ -773,9 +968,9 @@ function catForm(id){
 }
 /* ----- sécurité depuis les réglages ----- */
 function pwForm(){
-  openModal('Changer le mot de passe','<div class="frow"><label for="f-old">Mot de passe actuel</label><input id="f-old" type="password" autocomplete="current-password"></div><div class="frow"><label for="f-new">Nouveau mot de passe</label><input id="f-new" type="password" autocomplete="new-password"></div><div class="frow"><label for="f-new2">Confirmer le nouveau</label><input id="f-new2" type="password" autocomplete="new-password"></div><p class="hint" style="margin:0">Au moins 10 caractères. Sur vos autres appareils, l’ancien mot de passe restera valable jusqu’à ce que vous y importiez un nouveau fichier chiffré.</p>',
+  openModal('Changer le mot de passe','<div class="frow"><label for="f-old">Mot de passe actuel</label><input id="f-old" type="password" autocomplete="current-password"></div><div class="frow"><label for="f-new">Nouveau mot de passe</label><input id="f-new" type="password" autocomplete="new-password"></div><div class="frow"><label for="f-new2">Confirmer le nouveau</label><input id="f-new2" type="password" autocomplete="new-password"></div><p class="hint" style="margin:0">Au moins 10 caractères. '+(syncCfg()?'Avec la synchronisation, le nouveau mot de passe servira aussi sur vos autres appareils, dès leur prochain déverrouillage.':'Sur vos autres appareils, l’ancien mot de passe restera valable jusqu’à ce que vous y importiez un nouveau fichier chiffré.')+'</p>',
   ()=>{const o=val('f-old'),n=val('f-new'),n2=val('f-new2');if(n.length<10)return 'Le nouveau mot de passe doit faire au moins 10 caractères.';if(pwScore(n,USER)<2)return 'Nouveau mot de passe trop facile à deviner.';if(n!==n2)return 'Les deux nouveaux mots de passe ne sont pas identiques.';
-    asyncOk(async()=>{let raw;try{raw=await unwrapDek(o,V.pw,aadFor(V.user))}catch(e){return 'Mot de passe actuel incorrect.'}V.pw=await wrapDek(n,PW_ITER,raw,aadFor(V.user));raw.fill(0);await saveVault();toast('Mot de passe changé.')});return 'busy'},'Changer');
+    asyncOk(async()=>{let raw;try{raw=await unwrapDek(o,V.pw,aadFor(V.user))}catch(e){return 'Mot de passe actuel incorrect.'}V.pw=await wrapDek(n,PW_ITER,raw,aadFor(V.user));raw.fill(0);V.sec=Date.now();await saveVault();markDirty();toast('Mot de passe changé.')});return 'busy'},'Changer');
 }
 let NS=null;
 let NSper=PERIOD;
@@ -783,11 +978,11 @@ const mfBox=per=>{const b32=b32enc(NS);return '<div class="callout"><ol class="g
 function mfaForm(){
   NS=rand(20);NSper=V.per||PERIOD;
   openModal('Changer d’appli de code','<p class="hint" style="margin:0">Choisissez l’appli, scannez le QR code, puis tapez le code affiché. L’ancien code ne marchera plus.</p>'+perSeg('f-per',NSper)+'<div id="mf-box" class="mbody">'+mfBox(NSper)+'</div>',
-  ()=>{asyncOk(async()=>{if(!(await totpOk(NS,val('f-code'),NSper)))return 'Code incorrect.';V.mfa=await aesEnc(dataKey,NS,aadFor(V.user));V.per=NSper;NS.fill(0);NS=null;await saveVault();rReg();toast('Nouvelle appli de code enregistrée : '+appName(V.per)+'.')});return 'busy'},'Valider');
+  ()=>{asyncOk(async()=>{if(!(await totpOk(NS,val('f-code'),NSper)))return 'Code incorrect.';V.mfa=await aesEnc(dataKey,NS,aadFor(V.user));V.per=NSper;NS.fill(0);NS=null;V.sec=Date.now();await saveVault();markDirty();rReg();toast('Nouvelle appli de code enregistrée : '+appName(V.per)+'.')});return 'busy'},'Valider');
 }
 function rcForm(){
   openModal('Nouveau code de secours','<p class="hint" style="margin:0">L’ancien code de secours ne marchera plus. Confirmez avec votre mot de passe.</p><div class="frow"><label for="f-old">Mot de passe</label><input id="f-old" type="password" autocomplete="current-password"></div>',
-  ()=>{asyncOk(async()=>{let raw;try{raw=await unwrapDek(val('f-old'),V.pw,aadFor(V.user))}catch(e){return 'Mot de passe incorrect.'}const rc=b32enc(rand(20));V.rc=await wrapDek(rc,RC_ITER,raw,aadFor(V.user));raw.fill(0);await saveVault();
+  ()=>{asyncOk(async()=>{let raw;try{raw=await unwrapDek(val('f-old'),V.pw,aadFor(V.user))}catch(e){return 'Mot de passe incorrect.'}const rc=b32enc(rand(20));V.rc=await wrapDek(rc,RC_ITER,raw,aadFor(V.user));raw.fill(0);V.sec=Date.now();await saveVault();markDirty();
     setTimeout(()=>openModal('Votre nouveau code de secours','<div class="secret big">'+esc(fmtRc(rc))+'</div><div class="callout warn">Recopiez-le sur papier et rangez-le. Il remplace l’ancien.</div>',()=>{},'C’est noté'),50)});return 'busy'},'Générer');
 }
 function asyncOk(fn){const b=$('#mok');b.disabled=true;const old=b.textContent;b.textContent='Patientez…';fn().then(r=>{if(typeof r==='string'){$('#merr').textContent=r;b.disabled=false;b.textContent=old}else closeModal()}).catch(e=>{$('#merr').textContent='Erreur : '+(e&&e.message||e);b.disabled=false;b.textContent=old})}
@@ -805,7 +1000,7 @@ async function importVaultIn(file){
       const add=(k,key)=>{const have=new Set(S[k].map(key));other[k].forEach(x=>{if(!have.has(key(x)))S[k].push(x)})};
       add('accounts',x=>x.id);add('cats',x=>x.id);add('ops',x=>x.id);add('recs',x=>x.id);add('rules',x=>x.kw+'|'+x.cat);
       other.recs.forEach(r=>{const l=S.recs.find(x=>x.id===r.id);if(l&&r.done>l.done)l.done=r.done})});return}
-    Store.set('vault',v).then(()=>{V=v;lsSet('mc-lastuser',v.user);clearDom();gLogin('Fichier importé. Connectez-vous.')});
+    Store.set('vault',v).then(()=>{V=v;lsSet('mc-lastuser',v.user);syncLocalSet({sha:'',dirty:true});clearDom();gLogin('Fichier importé. Connectez-vous.')});
   },'Importer');
 }
 function opsCSV(){const rows=[['Date','Libellé','Montant','Catégorie','Compte','Note']].concat([...S.ops].sort(byDateDesc).map(o=>[frD(o.date),o.label,r2(o.amount).toFixed(2).replace('.',','),catName(o.cat),accName(o.acc),o.note||'']));return '﻿'+rows.map(r=>r.map(c=>{c=String(c);if(/^[=+\-@]/.test(c)&&isNaN(parseAmount(c)))c="'"+c;return /[;"\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(';')).join('\r\n')}
@@ -834,9 +1029,15 @@ const A={
   'rules-apply':()=>{const ch=[];S.ops.forEach(o=>{if(o.cat==='divers'||o.cat==='autres_rev'){const c=ruleCat(o.label);if(c&&c!==o.cat)ch.push([o.id,c])}});if(!ch.length){toast('Aucune opération « Divers » ne correspond aux règles.');return}commit(ch.length+' opération'+(ch.length>1?'s rangées':' rangée'),()=>{const m=Object.fromEntries(ch);S.ops.forEach(o=>{if(m[o.id])o.cat=m[o.id]})})},
   'pw-change':()=>pwForm(),'mfa-reset':()=>mfaForm(),'rc-new':()=>rcForm(),
   'vault-export':()=>exportVault(),
+  'sync-setup':()=>syncForm(),'sync-now':()=>{syncNow().then(()=>{if(S)rSync()})},'sync-pair':()=>pairForm(),
+  'sync-off':()=>ask('Arrêter la synchronisation sur cet appareil ?','Cet appareil ne recevra plus les modifications des autres, et ne leur enverra plus les siennes. Rien n’est effacé, ni ici ni sur GitHub.','Arrêter',()=>{delete S.prefs.sync;save();try{localStorage.removeItem(SYNC_LS)}catch(e){}setSync('','');rReg();toast('Synchronisation arrêtée sur cet appareil.')}),
+  'sync-resolve':async()=>{const c=syncCfg();if(!c)return;try{const rem=await readRemote(c);otherForm(c,rem)}catch(e){toast(syncMsg(e))}},
+  'sync-overwrite':async()=>{if(!OTHER)return;const {cfg,rem}=OTHER;try{S.prefs.sync=cfg;await flush();const sha=await writeRemote(cfg,V,rem.sha||null);if(!sha){toast('Le coffre sur GitHub vient de changer : réessayez.');return}syncLocalSet({sha,dirty:false,at:Date.now()});OTHER=null;closeModal();setSync('ok','Synchronisé à '+hm(new Date()));rReg();toast('Le coffre de GitHub est maintenant celui de cet appareil.')}catch(e){toast(syncMsg(e))}},
+  'pair-copy':async()=>{try{await navigator.clipboard.writeText(PAIRLINK);toast('Lien copié : collez-le dans un message à vous-même.')}catch(e){toast('Copie impossible sur cet appareil.')}},
+  'pair-share':async()=>{try{await navigator.share({title:'Mes comptes : ajouter un appareil',url:PAIRLINK})}catch(e){}},
   'exp-csv':()=>ask('Exporter en clair ?','Le fichier CSV n’est <b>pas chiffré</b> : toute personne qui y a accès peut lire vos opérations. Continuer ?','Exporter',()=>download('operations-'+today()+'.csv',opsCSV(),'text/csv;charset=utf-8')),
-  'wipe':()=>ask('Vider mes données ?','Comptes, opérations, récurrentes et réglages seront remis à zéro. Votre identifiant, mot de passe et code restent les mêmes.','Vider',()=>commit('Données vidées',()=>{const p=S.prefs;S=blank();S.prefs=p})),
-  'destroy':()=>ask('Supprimer l’appli de cet appareil ?','Tout sera effacé de cet appareil, y compris votre accès. Sans fichier chiffré de sauvegarde, vos données seront perdues définitivement.','Tout supprimer',async()=>{await Store.del('vault');try{localStorage.removeItem('mc-lastuser');localStorage.removeItem('mc-guard')}catch(e){}if(window.UI)UI.clear();clearDom();V=null;gWelcome()}),
+  'wipe':()=>ask('Vider mes données ?','Comptes, opérations, récurrentes et réglages seront remis à zéro. Votre identifiant, mot de passe et code restent les mêmes.','Vider',()=>commit('Données vidées',()=>{const p=S.prefs,g=S.gone||{};S=blank();S.prefs=p;S.gone=g})),
+  'destroy':()=>ask('Supprimer l’appli de cet appareil ?','Tout sera effacé de cet appareil, y compris votre accès. Sans fichier chiffré de sauvegarde, vos données seront perdues définitivement.','Tout supprimer',async()=>{await Store.del('vault');try{localStorage.removeItem('mc-lastuser');localStorage.removeItem('mc-guard');localStorage.removeItem(SYNC_LS)}catch(e){}if(window.UI)UI.clear();clearDom();V=null;gWelcome()}),
   'lock':()=>lock(),
   'install':()=>doInstall(),
   'm-close':()=>closeModal()
@@ -886,8 +1087,9 @@ addEventListener('pagehide',()=>{if(pendingSave){clearTimeout(pendingSave);pendi
 async function boot(){
   if(!window.crypto||!crypto.subtle){showGate(head('Navigateur non compatible','Ouvrez cette appli dans Chrome, Edge ou Firefox récent, depuis son adresse https.'));return}
   if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').then(reg=>{reg.addEventListener('updatefound',()=>{const w=reg.installing;if(w)w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)toast('Nouvelle version prête : elle s’appliquera à la prochaine ouverture.')})})}).catch(()=>{})}
+  PAIR=readPair();if(location.hash.startsWith('#lien='))history.replaceState(null,'',location.pathname+location.search);
   const v=await Store.get('vault');
-  if(validVault(v)){V=v;gLogin()}else gWelcome();
+  if(validVault(v)){V=v;gLogin()}else if(PAIR)gPair();else gWelcome();
 }
 boot();
 }
