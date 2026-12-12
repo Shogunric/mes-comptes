@@ -68,3 +68,9 @@ Réglages → « Télécharger le fichier chiffré », puis sur l'autre appareil
 - Une récurrente peut valoir **0 €** (gardée en attente, aucune opération créée).
 - Le même code fabrique aussi l’appli **Mon budget** (sans mot de passe) : voir le dossier de fabrication.
 - À installer sur **tous** les appareils synchronisés.
+
+## Nouveautés 1.7.0 : saisie rapide et appli plus vivante
+- **Saisie rapide** : le bouton « + » ouvre un grand montant ; on tape la somme puis on touche une catégorie → c’est enregistré (avec « Annuler » dans le message). Les catégories les plus utilisées sont en premier. « Hier » ou une autre date en un geste ; l’appli se souvient du dernier compte et du type (dépense / rentrée). « Plus d’options » ouvre le formulaire complet (répéter, virement, note).
+- **Mouvements** : pages qui apparaissent en douceur, barres qui se remplissent, solde qui défile, fenêtres qui montent du bas (désactivés si le téléphone demande moins d’animations).
+- **Anneau du budget** sur l’accueil (part du budget du mois déjà utilisée).
+- Textes d’explication raccourcis.
