@@ -101,6 +101,9 @@ button.bar{cursor:pointer}button.bar:hover{background:var(--soft)}
 .chip{display:inline-flex;align-items:center;gap:.25rem;padding:.05rem .55rem;border-radius:99px;background:var(--soft);font-size:.8rem;white-space:nowrap;font-weight:500;color:var(--ink);vertical-align:1px}
 .chip.rec{background:var(--acc-soft);color:var(--acc)}
 .chip.plan{background:var(--pos-soft);color:var(--pos)}
+.chip.gr,.totals .gr{background:var(--soft);color:var(--mute-t)}
+.orow.plan .otx b,.orow.plan .num{color:var(--mute-t);font-weight:500}
+.orow.plan .bub{background:transparent;box-shadow:inset 0 0 0 1.5px var(--line);filter:grayscale(1)}
 .accsel{display:flex;gap:.4rem;overflow-x:auto;scrollbar-width:none;padding:.1rem}
 .accsel:empty{display:none}
 .accsel button{flex:none;min-height:2.5rem;border-radius:99px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);font-family:inherit;font-size:.88rem;font-weight:500;padding:0 .95rem;cursor:pointer;white-space:nowrap}
@@ -195,6 +198,13 @@ dd.syncst{padding:0}
 .crpct{margin:.45rem 0 0;font-size:.92rem;color:var(--mute-t)}
 .crcard .eq span{min-width:0}
 @media(max-width:560px){.crhead{grid-template-columns:auto minmax(0,1fr)}.crm{grid-column:2;text-align:left;display:flex;gap:.4rem;align-items:baseline;flex-wrap:wrap}.crm small{display:inline}}
+/* « Mon budget » (mode libre) : pas de mot de passe, pas de verrouillage, pas de synchro */
+html:not([data-mode=libre]) .onlylibre{display:none!important}
+html[data-mode=libre] .nolibre,html[data-mode=libre] [data-act=lock],html[data-mode=libre] [data-act=destroy]{display:none!important}
+.kpis.k3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.proj{display:grid;gap:.1rem;margin-top:.9rem;background:var(--brand-soft)}.proj b{font-size:1.5rem}
+.bscope{margin-bottom:.6rem}
+@media(max-width:640px){.kpis.k3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.kpis.k3 .kpi:last-child{grid-column:1/-1}}
 </style>
 </head>
 <body>
@@ -227,7 +237,7 @@ dd.syncst{padding:0}
       <a href="#reglages" data-nav="reglages"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>Réglages</a>
     </nav>
     <div class="sfoot">
-      <span class="store">Chiffré sur cet appareil</span>
+      <span class="store">Enregistré sur cet appareil</span>
       <span class="syncst" hidden></span>
       <div class="btns"><button class="btn sm ghost icon" data-act="theme" type="button"></button><button class="btn sm ghost" data-act="lock" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>Verrouiller</button></div>
     </div>
@@ -306,10 +316,10 @@ dd.syncst{padding:0}
     </div>
     <div class="grid2" style="margin-top:1rem">
       <div class="panel" id="b-sum"></div>
-      <div class="panel"><h2 style="margin-bottom:.4rem">Combien mettre de côté ?</h2><div id="b-plan"></div></div>
+      <div class="panel"><h2 style="margin-bottom:.4rem" id="b-plan-t">Combien mettre de côté ?</h2><div id="b-plan"></div></div>
     </div>
     <div class="grid2" style="margin-top:1.25rem">
-      <div class="panel"><div class="ph"><h2>Par catégorie</h2><button class="btn sm ghost" data-act="cat-new" type="button">+ Catégorie</button></div><p class="hint" style="margin:-.3rem 0 .7rem">Dans la case de droite, tapez le maximum que vous voulez dépenser par mois. Touchez un montant pour voir les opérations, un nom pour le modifier.</p><div id="b-cats"></div></div>
+      <div class="panel"><div class="ph"><h2>Par catégorie</h2><button class="btn sm ghost" data-act="cat-new" type="button">+ Catégorie</button></div><p class="hint" style="margin:-.3rem 0 .7rem">Case de droite : le maximum à dépenser. Vide = pas de limite, 0 = rien à dépenser.</p><div id="b-cats"></div></div>
       <div class="panel"><div class="ph"><h2>Revenus et dépenses sur 6 mois</h2></div><div id="b-6m"></div><h2 style="margin:1.6rem 0 .4rem;font-size:1.05rem">Catégories de revenus</h2><div id="b-rev"></div></div>
     </div>
   </div>
@@ -329,15 +339,21 @@ dd.syncst{padding:0}
           <div><p class="lab" id="lab-size">Taille du texte</p><div class="seg" role="radiogroup" aria-labelledby="lab-size"><label><input type="radio" name="ui-size" value="n"><span>Normale</span></label><label><input type="radio" name="ui-size" value="l"><span style="font-size:1.1em">Grande</span></label><label><input type="radio" name="ui-size" value="xl"><span style="font-size:1.22em">Très grande</span></label></div></div>
         </div>
       </div>
-      <div class="panel"><h2>🔒 Sécurité</h2><dl class="kv" id="sec-kv"></dl>
+      <div class="panel onlylibre"><h2>💾 Sauvegarde</h2>
+        <p class="hint">Vos chiffres ne sont que sur cet appareil. Une fois par mois, téléchargez une sauvegarde et gardez-la en lieu sûr (Google Drive, clé USB…). Le fichier n’a pas de mot de passe : ne le partagez pas.</p>
+        <div class="btns" style="margin-top:.9rem"><button class="btn sm" data-act="vault-export" type="button">Télécharger une sauvegarde</button><label class="btn sm ghost" for="f-vault2">Reprendre une sauvegarde</label><input type="file" id="f-vault2" accept=".json,application/json" class="vh"></div>
+        <p class="hint" id="bk-last"></p>
+        <div class="frow" style="margin-top:.9rem"><label for="r-name">Votre prénom</label><input id="r-name" maxlength="40" autocomplete="given-name"></div>
+      </div>
+      <div class="panel nolibre"><h2>🔒 Sécurité</h2><dl class="kv" id="sec-kv"></dl>
         <div class="frow" style="margin-top:.9rem"><label for="r-autolock">Verrouiller automatiquement après</label><select id="r-autolock"><option value="1">1 minute sans utilisation</option><option value="5">5 minutes sans utilisation</option><option value="15">15 minutes sans utilisation</option><option value="30">30 minutes sans utilisation</option></select></div>
         <div class="btns" style="margin-top:.9rem"><button class="btn sm" data-act="pw-change" type="button">Changer le mot de passe</button><button class="btn sm ghost" data-act="mfa-reset" type="button">Changer d’appli de code</button><button class="btn sm ghost" data-act="rc-new" type="button">Nouveau code de secours</button></div>
         <p class="hint">Vos données sont chiffrées (AES-256) avec une clé tirée de votre mot de passe. Personne, pas même le créateur de l’appli, ne peut les lire sans lui.</p>
       </div>
     </div>
-    <div class="panel" style="margin-top:1.25rem"><h2 style="margin-bottom:.7rem">🔄 Synchronisation entre appareils</h2><div id="sync-box"></div></div>
+    <div class="panel nolibre" style="margin-top:1.25rem"><h2 style="margin-bottom:.7rem">🔄 Synchronisation entre appareils</h2><div id="sync-box"></div></div>
     <div class="grid2" style="margin-top:1.25rem">
-      <div class="panel"><h2>📲 Transférer et sauvegarder</h2>
+      <div class="panel nolibre"><h2>📲 Transférer et sauvegarder</h2>
         <p class="hint">Sans la synchronisation, ou comme sauvegarde : le fichier chiffré contient tout (comptes, opérations, réglages). Sans votre mot de passe, il est illisible.</p>
         <ol class="steps" style="margin-top:.8rem;font-size:.95rem"><li>Sur l’appareil à jour, touchez <b>Télécharger le fichier chiffré</b>.</li><li>Envoyez-le sur l’autre appareil (Google Drive, câble USB, e-mail à vous-même).</li><li>Sur l’autre appareil : Réglages → <b>Importer un fichier chiffré</b>.</li></ol>
         <div class="btns" style="margin-top:.9rem"><button class="btn sm" data-act="vault-export" type="button">Télécharger le fichier chiffré</button><label class="btn sm ghost" for="f-vault">Importer un fichier chiffré</label><input type="file" id="f-vault" accept=".json,application/json" class="vh"></div>

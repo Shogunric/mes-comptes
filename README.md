@@ -59,3 +59,12 @@ Réglages → « Télécharger le fichier chiffré », puis sur l'autre appareil
 - Un résumé apparaît sur l’accueil dès qu’il y a un crédit en cours.
 - Avancer la date d’une opération récurrente dans le passé ne recrée plus d’anciennes opérations.
 - À mettre à jour sur **tous** les appareils synchronisés (sinon l’ancienne version efface le montant emprunté).
+
+## Nouveautés 1.6.0 : budget plus souple et prévision des mois à venir
+- **Budget à 0 €** possible : case vide = pas de limite, **0** = rien à dépenser dans la catégorie.
+- **Budgets d’un seul mois** : en haut de la liste des catégories, choisir « Tous les mois » ou « Seulement {mois} » avant de taper les montants. Un 📌 marque les montants propres à un mois ; « Revenir aux budgets habituels » les efface.
+- **Prévision des mois à venir** : dans Budget, avancer avec › : rentrées prévues, dépenses prévues (budgets + récurrentes), reste prévu et argent prévu sur les comptes à la fin du mois.
+- **Récurrentes à venir en gris** dans Opérations (choisir un mois dans le filtre, les mois à venir y sont proposés). Toucher une ligne grise permet de changer son montant **pour ce mois-là seulement** (ex. pellets à 0 € en juillet) ou pour tous les mois.
+- Une récurrente peut valoir **0 €** (gardée en attente, aucune opération créée).
+- Le même code fabrique aussi l’appli **Mon budget** (sans mot de passe) : voir le dossier de fabrication.
+- À installer sur **tous** les appareils synchronisés.
