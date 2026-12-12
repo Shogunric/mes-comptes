@@ -48,3 +48,14 @@ Réglages → « Télécharger le fichier chiffré », puis sur l'autre appareil
 - Fusion intelligente : chaque élément garde sa date de modification ; les suppressions sont reprises sur les autres appareils ; un changement de mot de passe ou d’appli de code s’applique partout.
 - Hors ligne, l’appli marche normalement et rattrape la synchro dès que la connexion revient.
 - Préparer GitHub (une seule fois) : un dépôt privé + une clé « fine-grained » limitée à ce dépôt, avec la seule permission **Contents : Read and write**. Mes comptes et Mes mots de passe peuvent partager le même dépôt et la même clé (deux fichiers différents).
+
+## Nouveautés 1.5.0 : page « Mes crédits »
+
+- Nouvelle page **Mes crédits** (menu de gauche sur PC, bouton « Plus » sur téléphone).
+- Pour chaque crédit : mensualité, barre de progression, nombre de mensualités payées, total à rembourser, déjà remboursé, **reste à rembourser** et date de la dernière mensualité.
+- En haut : reste à rembourser tous crédits confondus, total des mensualités par mois, date à laquelle il n’y aura plus aucun crédit.
+- Facultatif : le **montant emprunté**. Avec lui, l’appli affiche le coût du crédit (intérêts et frais) et estime le capital restant dû (ce qu’il faudrait pour solder le crédit aujourd’hui).
+- Bouton « + Ajouter un crédit » : pour un crédit commencé il y a longtemps, mettre la date de la toute première mensualité. Ce qui est déjà remboursé est compté, sans ajouter d’anciennes opérations.
+- Un résumé apparaît sur l’accueil dès qu’il y a un crédit en cours.
+- Avancer la date d’une opération récurrente dans le passé ne recrée plus d’anciennes opérations.
+- À mettre à jour sur **tous** les appareils synchronisés (sinon l’ancienne version efface le montant emprunté).

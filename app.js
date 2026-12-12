@@ -1,7 +1,7 @@
 /* Mes comptes — appli locale chiffrée. Les données ne quittent jamais l'appareil. */
 'use strict';
 {
-const APPV='1.4.0';
+const APPV='1.5.0';
 /* ================= outils ================= */
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -153,7 +153,7 @@ function norm(o){
     cats:arr(o.cats).filter(c=>c&&c.id).map(c=>({id:str(c.id),name:str(c.name)||'Catégorie',kind:['dep','rev','int'].includes(c.kind)?c.kind:'dep',budget:Math.max(0,n(c.budget)),...U(c)})),
     rules:Array.isArray(o.rules)?o.rules.filter(r=>r&&r.kw&&r.cat).map(r=>({kw:str(r.kw),cat:str(r.cat),...U(r)})):clone(DEF_RULES),
     ops:arr(o.ops).filter(x=>x&&x.id&&okd(x.date)).map(x=>{const r={id:str(x.id),date:x.date,label:str(x.label),amount:r2(n(x.amount)),acc:str(x.acc),cat:str(x.cat)||'divers'};if(x.link)r.link=str(x.link);if(x.note)r.note=str(x.note);if(x.rec)r.rec=str(x.rec);if(ts(x.u))r.u=ts(x.u);return r}),
-    recs:arr(o.recs).filter(r=>r&&r.id).map(r=>({id:str(r.id),label:str(r.label),amount:Math.abs(r2(n(r.amount))),type:['dep','rev','vir'].includes(r.type)?r.type:'dep',cat:str(r.cat)||'divers',acc:str(r.acc),to:str(r.to),day:Math.min(31,Math.max(1,Math.round(n(r.day))||1)),every:[1,3,6,12].includes(+r.every)?+r.every:1,start:okm(r.start)?r.start:ym(today()),end:okm(r.end)?r.end:'',credit:!!r.credit,done:okm(r.done)?r.done:'',active:r.active!==false,...U(r)})),
+    recs:arr(o.recs).filter(r=>r&&r.id).map(r=>({id:str(r.id),label:str(r.label),amount:Math.abs(r2(n(r.amount))),type:['dep','rev','vir'].includes(r.type)?r.type:'dep',cat:str(r.cat)||'divers',acc:str(r.acc),to:str(r.to),day:Math.min(31,Math.max(1,Math.round(n(r.day))||1)),every:[1,3,6,12].includes(+r.every)?+r.every:1,start:okm(r.start)?r.start:ym(today()),end:okm(r.end)?r.end:'',credit:!!r.credit,done:okm(r.done)?r.done:'',active:r.active!==false,...(n(r.capital)>0?{capital:r2(n(r.capital))}:{}),...U(r)})),
     prefs:{autolock:[1,5,15,30].includes(+P.autolock)?+P.autolock:5,lastExport:str(P.lastExport),...U(P),...(sy?{sync:{owner:str(sy.owner),repo:str(sy.repo),token:str(sy.token),path:str(sy.path)||'mes-comptes.json'}}:{})},
     gone:Object.fromEntries(Object.entries(o.gone&&typeof o.gone==='object'?o.gone:{}).filter(([k,v])=>k.includes(':')&&ts(v)).map(([k,v])=>[k,ts(v)]))};
   if(!s.cats.length)s.cats=clone(DEF_CATS);
@@ -195,6 +195,20 @@ function varAvg(acc){
 function varLeftFor(m,acc){
   if(acc==null&&S.accounts.length){const r={avg:0,spent:0,planned:0,left:0,how:varAvg().how};S.accounts.forEach(a=>{const x=varLeftFor(m,a.id);r.avg+=x.avg;r.spent+=x.spent;r.planned+=x.planned;r.left+=x.left});return r}
   const avg=varAvg(acc),spent=m===ym(today())?varSpentP(m,acc,'real'):0,planned=varSpentP(m,acc,'plan');return{avg:avg.v,how:avg.how,spent,planned,left:Math.max(0,avg.v-spent-planned)}}
+/* ---- crédits : tout se calcule à partir de l'échéancier (1re mensualité, fréquence, dernière mensualité) ---- */
+const mDiff=(a,b)=>(+b.slice(0,4)-+a.slice(0,4))*12+(+b.slice(5,7)-+a.slice(5,7));
+function inDur(nm){if(nm<=0)return 'ce mois-ci';const y=Math.floor(nm/12),m=nm%12;return 'dans '+(y?y+' an'+(y>1?'s':''):'')+(y&&m?' et ':'')+(m?m+' mois':'')}
+function creditInfo(r){
+  const t=today(),M=r.amount,paid=occs(r,r.start,t).length,all=r.end?occs(r,r.start,'9999-12-31'):null;
+  const tot=all?all.length:null,rest=all?Math.max(0,tot-paid):null,nx=occs(r,r.start,lastDay(addM(ym(t),24*r.every))).find(([,d])=>d>t);
+  let rate=null,crd=null,bad=false;
+  if(all&&r.capital>0&&tot>0){const T=M*tot;
+    if(T>r.capital+0.5){const pv=x=>M*(1-Math.pow(1+x,-tot))/x;let lo=1e-9,hi=0.25;for(let i=0;i<120;i++){const mid=(lo+hi)/2;if(pv(mid)>r.capital)lo=mid;else hi=mid}rate=(lo+hi)/2;crd=rest>0?M*(1-Math.pow(1+rate,-rest))/rate:0}
+    else if(T>=r.capital-0.5){rate=0;crd=rest*M}else bad=true}
+  const annual=rate==null?null:Math.pow(1+rate,12/r.every)-1;
+  return{M,paid,tot,rest,paidAmt:paid*M,totAmt:tot==null?null:tot*M,restAmt:rest==null?null:rest*M,next:nx?nx[1]:'',last:all&&all.length?all[all.length-1][1]:'',ended:!!all&&rest===0,rate,annual,crd,bad,interest:r.capital>0&&tot!=null&&!bad?tot*M-r.capital:null};
+}
+const credits=()=>S.recs.filter(r=>r.type==='dep'&&r.credit);
 function recMonthly(){const cur=ym(today());let inc=0,fix=0,cred=0,sav=0;S.recs.forEach(r=>{if(!r.active||(r.end&&r.end<cur))return;const v=r.amount/r.every;if(r.type==='rev')inc+=v;else if(r.type==='dep'){fix+=v;if(r.credit)cred+=v}else if(accType(r.to)==='livret'&&accType(r.acc)!=='livret')sav+=v});return{inc,fix,cred,sav}}
 const recLabel=r=>r.label||(r.type==='vir'?'Virement vers '+accName(r.to):catName(r.cat));
 /* tout ce qui va encore bouger sur un compte (ou tous) entre demain et une date : récurrentes + opérations prévues */
@@ -549,7 +563,7 @@ async function lock(reason){
 }
 function clearDom(){
   S=null;dataKey=null;CM={};imp=null;histData=[];geo=null;HACC=null;SNAP=null;clearTimeout(syncSt.timer);syncSt.kind='';syncSt.text='';closeModal();setMore(false);$('#toast').hidden=true;document.title='Mes comptes';
-  ['sync-box','h-hello','h-accsel','h-total','h-sub','h-kpis','a-accs','a-plan','a-cats','a-up','a-last','o-tot','o-list','o-acc','o-cat','o-m','rc-sum','rc-list','rc-up','b-sum','b-plan','b-cats','b-6m','b-rev','imp','r-accs','r-rules','sec-kv','s-hist','last-export'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=''});
+  ['sync-box','cr-sum','cr-list','cr-done','a-credits','h-hello','h-accsel','h-total','h-sub','h-kpis','a-accs','a-plan','a-cats','a-up','a-last','o-tot','o-list','o-acc','o-cat','o-m','rc-sum','rc-list','rc-up','b-sum','b-plan','b-cats','b-6m','b-rev','imp','r-accs','r-rules','sec-kv','s-hist','last-export'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=''});
   $('#o-q').value='';Object.assign(F,{q:'',acc:'',cat:'',m:'',n:100});
 }
 ['pointerdown','keydown','wheel','touchstart'].forEach(ev=>addEventListener(ev,()=>{lastAct=Date.now()},{passive:true}));
@@ -588,15 +602,15 @@ const recDesc=r=>(r.every===1?'le '+r.day+' de chaque mois':EVERY[r.every]+', le
 new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document.body,{childList:true,subtree:true});
 
 /* ================= rendu ================= */
-const VIEWS=['accueil','operations','recurrentes','budget','importer','reglages'];
+const VIEWS=['accueil','operations','recurrentes','credits','budget','importer','reglages'];
 const view=()=>{const h=location.hash.slice(1);return VIEWS.includes(h)?h:'accueil'};
 function render(){
   if(!S)return;const v=view();
   document.querySelectorAll('.view').forEach(s=>s.hidden=s.id!=='v-'+v);
   document.querySelectorAll('[data-nav]').forEach(a=>{const on=a.dataset.nav===v;a.classList.toggle('on',on);if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
-  const mb=$('#more-btn');if(mb)mb.classList.toggle('on',['recurrentes','importer','reglages'].includes(v));
-  document.title=({accueil:'Accueil',operations:'Opérations',recurrentes:'Récurrentes',budget:'Budget',importer:'Importer un relevé',reglages:'Réglages'})[v]+' · Mes comptes';updTheme();
-  ({accueil:rHome,operations:rOps,recurrentes:rRec,budget:rBudget,importer:rImport,reglages:rReg})[v]();
+  const mb=$('#more-btn');if(mb)mb.classList.toggle('on',['recurrentes','credits','importer','reglages'].includes(v));
+  document.title=({accueil:'Accueil',operations:'Opérations',recurrentes:'Récurrentes',credits:'Mes crédits',budget:'Budget',importer:'Importer un relevé',reglages:'Réglages'})[v]+' · Mes comptes';updTheme();
+  ({accueil:rHome,operations:rOps,recurrentes:rRec,credits:rCredits,budget:rBudget,importer:rImport,reglages:rReg})[v]();
 }
 const byDateDesc=(a,b)=>a.date<b.date?1:a.date>b.date?-1:0;
 function opRows(L,full){
@@ -644,6 +658,8 @@ function rHome(){
   $('#a-mt').textContent='Dépenses de '+mn;
   const cats=Object.entries(ms.byCat).filter(([,v])=>v>0.004).sort((x,y)=>y[1]-x[1]);const mx=Math.max(1,...cats.map(c=>c[1]));
   $('#a-cats').innerHTML=cats.length?'<div class="bars">'+cats.map(([id,v])=>'<button class="bar" type="button" data-act="filter" data-id="cat:'+esc(id)+'|m:'+cur+'" title="Voir les opérations"><span class="bl">'+catIco(id,true)+'<span class="t">'+esc(catName(id))+'</span></span><span class="bt"><i style="width:'+(v/mx*100).toFixed(1)+'%"></i></span><span class="bv">'+eur(v)+'</span></button>').join('')+'</div>':empty('Aucune dépense ce mois-ci pour l’instant.');
+  const cl=credits().map(r=>({r,c:creditInfo(r)})).filter(x=>!x.c.ended),cp=$('#a-credits-p');
+  if(cp){cp.hidden=!cl.length;if(cl.length){const rest=cl.reduce((s2,x)=>s2+(x.c.restAmt||0),0),le=cl.map(x=>x.c.last).filter(Boolean).sort().pop();$('#a-credits').innerHTML='<b class="num neg">'+eur(rest)+'</b> encore à rembourser sur '+cl.length+' crédit'+(cl.length>1?'s':'')+(le?' · plus aucun crédit en '+MOIS[+le.slice(5,7)-1]+' '+le.slice(0,4):'')}}
   $('#a-up').innerHTML=evRows(futureEvents(null,addDays(t,30)),8,'Rien de prévu dans les 30 prochains jours. Ajoutez vos récurrentes (salaire, loyer…) ou notez une dépense à l’avance avec « + Prévoir ».');
   const last=[...S.ops].filter(o=>o.date<=t).sort(byDateDesc).slice(0,6);
   $('#a-last').innerHTML=last.length?opRows(last,false):empty('Aucune opération. Cliquez sur « + Opération » en haut, ou importez un relevé de votre banque.');
@@ -733,11 +749,35 @@ function rRec(){
   $('#rc-sum').innerHTML=kpi('Revenus réguliers',eur(R.inc),'par mois','pos','💼')+kpi('Charges fixes',eur(R.fix),R.cred?'dont crédits '+eur(R.cred):'par mois','neg','🏠')+kpi('Reste après charges fixes','<span class="'+cls(R.inc-R.fix)+'">'+sgn(R.inc-R.fix)+'</span>','avant courses, essence, sorties…','brand','⚖️')+kpi('Épargne programmée',eur(R.sav),'par mois vers vos livrets','acc','🐷');
   const groups=[['Revenus',r=>r.type==='rev'],['Charges fixes',r=>r.type==='dep'&&!r.credit],['Crédits',r=>r.type==='dep'&&r.credit],['Virements et épargne',r=>r.type==='vir']];
   const row=r=>{const hz=lastDay(addM(ym(t),13*r.every)),L=occs(r,nextFrom(r),hz),nx=L.find(([,d])=>d>t)||L[0],over=r.end&&!nx;
-    let prog='';if(r.credit&&r.end){const tot=occs(r,r.start,'9999-12-31').length,paid=r.done?occs(r,r.start,occDate(r,r.done)).length:0,rest=Math.max(0,tot-paid);prog='<div class="prog"><div class="bt"><i class="g" style="width:'+(tot?paid/tot*100:0).toFixed(1)+'%"></i></div><small>'+paid+' échéance'+(paid>1?'s':'')+' payée'+(paid>1?'s':'')+' sur '+tot+' · reste '+rest+' × '+eur(r.amount)+' = <b>'+eur(rest*r.amount)+'</b> à rembourser</small></div>'}
+    let prog='';if(r.credit&&r.end){const c=creditInfo(r);prog='<div class="prog"><div class="bt"><i class="g" style="width:'+(c.tot?c.paid/c.tot*100:0).toFixed(1)+'%"></i></div><small>'+c.paid+' échéance'+(c.paid>1?'s':'')+' payée'+(c.paid>1?'s':'')+' sur '+c.tot+' · reste <b>'+eur(c.restAmt)+'</b> à rembourser · <a href="#credits">détails</a></small></div>'}
     const v=r.type==='rev'?r.amount:-r.amount;
     return '<div class="rrow'+(r.active&&!over?'':' off')+'">'+catIco(r.type==='vir'?'virement':r.cat)+'<div><span class="nm">'+esc(r.label||catName(r.cat))+'</span><small>'+esc(recDesc(r))+' · '+esc(r.type==='vir'?accName(r.acc)+' → '+accName(r.to):accName(r.acc)+' · '+catName(r.cat))+'</small><small>'+(!r.active?'En pause':over?'Terminée':'Prochaine : '+frD(nx[1]))+'</small></div><span class="num '+(r.type==='vir'?'':cls(v))+'">'+(r.type==='vir'?eur(r.amount):sgn(v))+'</span><span class="act"><button class="ib" type="button" data-act="rec-edit" data-id="'+esc(r.id)+'" aria-label="Modifier" title="Modifier">'+ICON_E+'</button><button class="ib" type="button" data-act="rec-del" data-id="'+esc(r.id)+'" aria-label="Supprimer" title="Supprimer">'+ICON_D+'</button></span>'+prog+'</div>'};
   $('#rc-list').innerHTML=S.recs.length?groups.map(([g,f])=>{const L=S.recs.filter(f);return L.length?'<h2 class="gh">'+g+'</h2>'+L.map(row).join(''):''}).join(''):empty('Aucune opération récurrente. Ajoutez votre salaire, votre loyer, vos abonnements et vos crédits avec le bouton « + Nouvelle opération récurrente ». Astuce : en créant une opération, cochez « Répéter automatiquement ».');
   $('#rc-up').innerHTML=evRows(recEvents(t,addDays(t,60)),14,'Aucune échéance prévue. Ajoutez vos opérations récurrentes (salaire, loyer, crédits…) avec le bouton « + Nouvelle récurrente ».');
+}
+function rCredits(){
+  const t=today(),L=credits().map(r=>({r,c:creditInfo(r)})),cur=L.filter(x=>!x.c.ended),fin=L.filter(x=>x.c.ended),noEnd=cur.filter(x=>x.c.tot==null);
+  const restT=cur.reduce((s,x)=>s+(x.c.restAmt||0),0),paidT=cur.reduce((s,x)=>s+x.c.paidAmt,0),monthT=cur.filter(x=>x.r.active).reduce((s,x)=>s+x.r.amount/x.r.every,0);
+  const lastEnd=cur.filter(x=>x.c.last).map(x=>x.c.last).sort().pop()||'';
+  $('#cr-sum').innerHTML=cur.length?kpi('Reste à rembourser',eur(restT),noEnd.length?'<span class="neg">sans compter '+noEnd.length+' crédit'+(noEnd.length>1?'s':'')+' sans date de fin</span>':'sur '+cur.length+' crédit'+(cur.length>1?'s':'')+' en cours','neg','🏦')+kpi('Mensualités',eur(monthT),'par mois au total','acc','📆')+kpi('Déjà remboursé',eur(paidT),'sur les crédits en cours','pos','✅')+kpi('Plus aucun crédit',lastEnd?MOIS[+lastEnd.slice(5,7)-1]+' '+lastEnd.slice(0,4):'—',lastEnd?inDur(mDiff(ym(t),ym(lastEnd))):'ajoutez les dates de fin','brand','🎉'):'';
+  const card=({r,c})=>{
+    const pct=c.tot?Math.round(c.paid/c.tot*100):0,head='<div class="crhead">'+catIco('credits')+'<div class="crname"><b>'+esc(r.label||'Crédit')+'</b><small>'+esc(accName(r.acc))+' · '+esc(recDesc(r))+(r.active?'':' · en pause')+'</small></div><span class="num crm">'+eur(r.amount)+'<small>'+(r.every===1?'par mois':'par échéance')+'</small></span></div>';
+    if(c.tot==null)return '<div class="panel crcard">'+head+'<div class="callout warn" style="margin-top:.9rem">Pour savoir combien il reste à payer, indiquez la <b>date de la dernière mensualité</b> (ou le nombre de mensualités). <button class="lnk" type="button" data-act="rec-edit" data-id="'+esc(r.id)+'">Compléter</button></div><p class="hint">Déjà payé depuis la 1re mensualité ('+frD(occDate(r,r.start))+') : <b>'+c.paid+'</b> × '+eur(r.amount)+' = '+eur(c.paidAmt)+'.</p></div>';
+    return '<div class="panel crcard">'+head+
+      '<div class="crbar" role="img" aria-label="'+pct+' % remboursé"><i style="width:'+(c.tot?c.paid/c.tot*100:0).toFixed(1)+'%"></i></div><p class="crpct"><b>'+pct+' %</b> remboursé · '+c.paid+' mensualité'+(c.paid>1?'s':'')+' payée'+(c.paid>1?'s':'')+' sur '+c.tot+'</p>'+
+      '<div class="eq">'+
+        (r.capital>0?'<div><span>Montant emprunté</span><b class="num">'+eur(r.capital)+'</b></div>':'')+
+        '<div><span>Total à rembourser<small>'+c.tot+' × '+eur(r.amount)+(c.interest!=null&&c.interest>0.5?' · dont environ '+eur0(c.interest)+' d’intérêts et frais':'')+'</small></span><b class="num">'+eur(c.totAmt)+'</b></div>'+
+        '<div><span>Déjà remboursé</span><b class="num pos">'+eur(c.paidAmt)+'</b></div>'+
+        '<div class="tot"><span>Reste à rembourser<small>'+c.rest+' mensualité'+(c.rest>1?'s':'')+' · dernière le '+frD(c.last)+' ('+inDur(mDiff(ym(t),ym(c.last)))+')</small></span><b class="num neg">'+eur(c.restAmt)+'</b></div>'+
+      '</div>'+
+      (c.crd!=null&&c.rest>0?'<p class="hint">💡 Pour le rembourser en une fois aujourd’hui, il faudrait environ <b>'+eur0(c.crd)+'</b> (capital restant dû'+(c.annual>0.0005?', taux estimé '+(c.annual*100).toFixed(1).replace('.',',')+' % par an':'')+'). C’est une estimation : votre banque vous donnera le chiffre exact, avec d’éventuels frais.</p>':'')+
+      (c.bad?'<p class="hint neg">Le montant emprunté est plus grand que le total des mensualités : vérifiez les chiffres.</p>':'')+
+      (r.capital>0?'':'<p class="hint">Ajoutez le <b>montant emprunté</b> pour voir le coût du crédit et ce qu’il faudrait pour le solder. <button class="lnk" type="button" data-act="rec-edit" data-id="'+esc(r.id)+'">Ajouter</button></p>')+
+      '<div class="btns" style="margin-top:.6rem"><span class="hint m0" style="flex:1">'+(c.next?'Prochaine mensualité : '+frD(c.next):'')+'</span><button class="btn sm ghost" type="button" data-act="rec-edit" data-id="'+esc(r.id)+'">Modifier</button></div></div>';
+  };
+  $('#cr-list').innerHTML=cur.length?cur.map(card).join(''):'<div class="panel">'+empty('Aucun crédit en cours. Touchez « + Ajouter un crédit » pour suivre un prêt auto, un prêt perso ou un crédit immobilier.')+'</div>';
+  $('#cr-done').innerHTML=fin.length?'<details class="panel"><summary class="lnk" style="display:inline">Crédits terminés ('+fin.length+')</summary>'+fin.map(({r,c})=>'<div class="uprow">'+badge(c.last)+'<span class="otx"><b>'+esc(r.label||'Crédit')+'</b><small>Terminé le '+frD(c.last)+' · '+c.tot+' × '+eur(r.amount)+'</small></span><span class="num">'+eur(c.totAmt)+'</span></div>').join('')+'</details>':'';
 }
 function rBudget(){
   const t=today(),ms=monthStats(BM),deps=S.cats.filter(c=>c.kind==='dep');
@@ -875,18 +915,21 @@ async function pairForm(){
 }
 /* ================= formulaires ================= */
 function repFields(r){
-  const mode=r&&r.end?'date':'none';
+  const mode=r&&r.end?'date':(r&&r.credit?'count':'none');
   return '<div class="two"><div class="frow"><label for="f-every">Fréquence</label><select id="f-every">'+[[1,'Tous les mois'],[3,'Tous les 3 mois'],[6,'Tous les 6 mois'],[12,'Tous les ans']].map(([v,l])=>'<option value="'+v+'"'+((r&&r.every||1)===v?' selected':'')+'>'+l+'</option>').join('')+'</select></div>'+
-    '<div class="frow"><label for="f-endm">Jusqu’à quand ?</label><select id="f-endm"><option value="none"'+(mode==='none'?' selected':'')+'>Sans date de fin</option><option value="count">Un nombre de fois</option><option value="date"'+(mode==='date'?' selected':'')+'>Jusqu’à une date</option></select></div></div>'+
-    '<div class="frow" id="r-endn" hidden><label for="f-endn">Nombre d’échéances (en comptant la première)</label><input id="f-endn" inputmode="numeric" placeholder="ex. 48"></div>'+
+    '<div class="frow"><label for="f-endm">Jusqu’à quand ?</label><select id="f-endm"><option value="none"'+(mode==='none'?' selected':'')+'>Sans date de fin</option><option value="count"'+(mode==='count'?' selected':'')+'>Un nombre de fois</option><option value="date"'+(mode==='date'?' selected':'')+'>Jusqu’à une date</option></select></div></div>'+
+    '<div class="frow" id="r-endn"'+(mode==='count'?'':' hidden')+'><label for="f-endn">Nombre d’échéances (en comptant la première)</label><input id="f-endn" inputmode="numeric" placeholder="ex. 48"></div>'+
     '<div class="frow" id="r-endd"'+(mode==='date'?'':' hidden')+'><label for="f-endd">Date de la dernière échéance</label><input id="f-endd" type="date" value="'+(r&&r.end?esc(occDate(r,r.end)):'')+'"></div>'+
-    '<label class="chk" id="r-credit"'+(r&&r.type&&r.type!=='dep'?' hidden':'')+'><input type="checkbox" id="f-credit"'+(r&&r.credit?' checked':'')+'> C’est le remboursement d’un crédit (prêt auto, prêt perso, crédit immobilier…)</label>';
+    '<label class="chk" id="r-credit"'+(r&&r.type&&r.type!=='dep'?' hidden':'')+'><input type="checkbox" id="f-credit"'+(r&&r.credit?' checked':'')+'> C’est le remboursement d’un crédit (prêt auto, prêt perso, crédit immobilier…)</label>'+
+    '<div class="frow" id="r-cap"'+(r&&r.credit?'':' hidden')+'><label for="f-capital">Montant emprunté (facultatif)</label><input id="f-capital" inputmode="decimal" autocomplete="off" placeholder="ex. 8 000" value="'+(r&&r.capital?esc(fin(r.capital)):'')+'"><p class="hint m0">Ce que la banque vous a prêté au départ. Sert à calculer le coût du crédit et ce qu’il faudrait pour le rembourser en avance.</p></div>';
 }
 function readRep(startM,type){
   const every=+val('f-every')||1,mode=val('f-endm');let end='';
   if(mode==='count'){const n=parseInt(val('f-endn'),10);if(!(n>=1&&n<=600))return 'Indiquez le nombre d’échéances (ex. 48).';end=addM(startM,(n-1)*every)}
   else if(mode==='date'){const d=val('f-endd');if(!okd(d))return 'Choisissez la date de la dernière échéance.';end=ym(d);if(end<startM)return 'La dernière échéance doit être après la première.'}
-  return{every,end,credit:type==='dep'&&checked('f-credit')};
+  const credit=type==='dep'&&checked('f-credit'),cs=val('f-capital').trim(),capital=credit&&cs?parseAmount(cs):0;
+  if(credit&&cs&&!(capital>0))return 'Montant emprunté : tapez un nombre (ex. 8 000), ou laissez vide.';
+  return{every,end,credit,capital:capital>0?r2(capital):0};
 }
 const typeSeg=t=>'<div class="seg" role="radiogroup" aria-label="Type d’opération">'+[['dep','Dépense'],['rev','Revenu'],['vir','Virement entre mes comptes']].map(([k,l])=>'<label><input type="radio" name="f-type" value="'+k+'"'+(k===t?' checked':'')+'><span>'+l+'</span></label>').join('')+'</div>';
 function baseFields(t,f,dateLabel){
@@ -926,17 +969,19 @@ function opForm(id,preset){
     });
   });
 }
-function recForm(id){
+function recForm(id,preset){
   if(!needAcc())return;closeModal();
-  const r=id?S.recs.find(x=>x.id===id):null,t=r?r.type:'dep';
-  const f=r?{amt:fin(r.amount),date:occDate(r,r.start),label:r.label,cat:r.cat,acc:r.acc,to:r.to||(S.accounts[1]||S.accounts[0]).id}:{amt:'',date:today(),label:'',cat:'logement',acc:S.accounts[0].id,to:(S.accounts[1]||S.accounts[0]).id};
-  openModal(r?'Modifier l’opération récurrente':'Nouvelle opération récurrente',
-    typeSeg(t)+baseFields(t,f,'Première échéance')+'<div class="repbox">'+repFields(r||{type:t})+'</div>'+
+  const r=id?S.recs.find(x=>x.id===id):null,t=r?r.type:'dep',isCr=r?r.credit:!!(preset&&preset.credit);
+  const f=r?{amt:fin(r.amount),date:occDate(r,r.start),label:r.label,cat:r.cat,acc:r.acc,to:r.to||(S.accounts[1]||S.accounts[0]).id}:{amt:'',date:today(),label:'',cat:isCr&&CM.credits?'credits':'logement',acc:(S.accounts.find(a=>a.type==='courant')||S.accounts[0]).id,to:(S.accounts[1]||S.accounts[0]).id};
+  openModal(r?(isCr?'Modifier le crédit':'Modifier l’opération récurrente'):(isCr?'Nouveau crédit':'Nouvelle opération récurrente'),
+    (isCr?'<p class="callout info mnote">💡 Crédit commencé il y a longtemps ? Mettez la date de la <b>toute première mensualité</b> : l’appli compte ce qui est déjà remboursé, sans ajouter d’anciennes opérations.</p>':'')+
+    typeSeg(t)+baseFields(t,f,isCr?'Première mensualité':'Première échéance')+'<div class="repbox">'+repFields(r||{type:t,credit:isCr})+'</div>'+
     (r?'<label class="chk"><input type="checkbox" id="f-active"'+(r.active?' checked':'')+'> Active (décochez pour la mettre en pause)</label><p class="hint" style="margin:0">Les changements s’appliquent aux prochaines échéances ; les opérations déjà passées ne bougent pas.</p>':'<label class="chk" id="r-back" hidden><input type="checkbox" id="f-back"> Créer aussi les opérations des échéances déjà passées</label><p class="hint" id="h-back" style="margin:0" hidden>Laissez décoché si ces opérations sont déjà dans votre historique (saisies ou importées).</p>'),
   ()=>{
     const B=readBase();if(typeof B==='string')return B;const start=ym(B.date),R=readRep(start,B.t);if(typeof R==='string')return R;
     commit(r?'Opération récurrente modifiée':'Opération récurrente créée',()=>{
-      const x={id:r?r.id:uid(),label:B.label||(B.t==='vir'?'':catName(B.cat)),amount:B.amt,type:B.t,cat:B.t==='vir'?'virement':B.cat,acc:B.acc,to:B.t==='vir'?B.to:'',day:+B.date.slice(8),every:R.every,start,end:R.end,credit:R.credit,done:r?r.done:'',active:r?checked('f-active'):true};
+      const x={id:r?r.id:uid(),label:B.label||(B.t==='vir'?'':catName(B.cat)),amount:B.amt,type:B.t,cat:B.t==='vir'?'virement':B.cat,acc:B.acc,to:B.t==='vir'?B.to:'',day:+B.date.slice(8),every:R.every,start,end:R.end,credit:R.credit,done:r?r.done:'',active:r?checked('f-active'):true};if(R.credit&&R.capital>0)x.capital=R.capital;
+      if(r&&start<r.start){const P=occs(x,x.start,today()).filter(([m])=>m<r.start);if(P.length){const lm=P[P.length-1][0];if(!x.done||lm>x.done)x.done=lm}}
       if(!r&&B.date<today()&&!checked('f-back')){const L=occs(x,x.start,today());if(L.length)x.done=L[L.length-1][0]}
       if(r)S.recs[S.recs.findIndex(y=>y.id===r.id)]=x;else S.recs.push(x);
       runRecurring();
@@ -1016,7 +1061,7 @@ const A={
   'op-plan':id=>{if(!$('#modal').hidden)closeModal();opForm(null,{acc:id||'',future:true})},
   'hacc':id=>{HACC=id||null;rHist()},
   'filter':id=>{if(!$('#modal').hidden)closeModal();Object.assign(F,{acc:'',cat:'',m:'',q:'',n:100});String(id||'').split('|').forEach(p=>{const i=p.indexOf(':');if(i>0){const k=p.slice(0,i);if(k in F)F[k]=p.slice(i+1)}});if(view()==='operations')rOps();else location.hash='#operations'},
-  'rec-new':()=>recForm(),'rec-edit':id=>recForm(id),
+  'rec-new':()=>recForm(),'credit-new':()=>recForm(null,{credit:true}),'rec-edit':id=>recForm(id),
   'rec-del':id=>{const r=S.recs.find(x=>x.id===id);if(!r)return;ask('Supprimer « '+esc(r.label||catName(r.cat))+' » ?','Les prochaines échéances ne seront plus créées. Les opérations déjà passées restent dans votre historique.','Supprimer',()=>commit('Opération récurrente supprimée',()=>{S.recs=S.recs.filter(x=>x.id!==id)}))},
   'acc-new':()=>accForm(),'acc-edit':id=>accForm(id),
   'acc-del':id=>{const a=S.accounts.find(x=>x.id===id);if(!a)return;const n=S.ops.filter(o=>o.acc===id).length;closeModal();ask('Supprimer « '+esc(a.name)+' » ?','Le compte'+(n?' et ses <b>'+n+' opérations</b>':'')+' seront supprimés, ainsi que ses opérations récurrentes. Vous pourrez annuler juste après.','Supprimer',()=>commit('Compte supprimé',()=>{S.accounts=S.accounts.filter(x=>x.id!==id);S.ops=S.ops.filter(o=>o.acc!==id);S.recs=S.recs.filter(r=>r.acc!==id&&r.to!==id)}))},
@@ -1057,7 +1102,8 @@ $('#mbody').addEventListener('change',e=>{
   if(e.target.name==='f-type'){const t=e.target.value;$('#r-fcat').hidden=t==='vir';$('#r-acc2').hidden=t!=='vir';$('#l-acc').textContent=t==='vir'?'Depuis le compte':'Compte';if(t!=='vir')$('#f-cat').innerHTML=catOpts(t,t==='rev'?'salaire':(checked('f-credit')?'credits':'courses'));const rc=$('#r-credit');if(rc)rc.hidden=t!=='dep'}
   else if(id==='f-rep')$('#r-rep').hidden=!e.target.checked;
   else if(id==='f-endm'){$('#r-endn').hidden=e.target.value!=='count';$('#r-endd').hidden=e.target.value!=='date'}
-  else if(id==='f-credit'&&e.target.checked){if(CM.credits)$('#f-cat').value='credits';if(val('f-endm')==='none'){$('#f-endm').value='count';$('#r-endn').hidden=false;$('#r-endd').hidden=true}}
+  if(id==='f-credit'){const rc=$('#r-cap');if(rc)rc.hidden=!e.target.checked}
+  if(id==='f-credit'&&e.target.checked){if(CM.credits)$('#f-cat').value='credits';if(val('f-endm')==='none'){$('#f-endm').value='count';$('#r-endn').hidden=false;$('#r-endd').hidden=true}}
   else if(id==='f-date'){updBack();const hf=$('#h-fut');if(hf)hf.hidden=!(val('f-date')>today())}
   else if(e.target.name==='f-per'&&NS){NSper=+e.target.value;$('#mf-box').innerHTML=mfBox(NSper)}
 });

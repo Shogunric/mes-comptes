@@ -184,6 +184,17 @@ dd.syncst{padding:0}
 @media(max-width:600px){.orow .ib{display:none}.totals{gap:.3rem}.totals>span{font-size:.82rem;padding:.2rem .65rem}}
 @media(max-width:360px){.kpis,.kpis.k4{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:480px){:root[data-size=xl] .kpis.k4{grid-template-columns:minmax(0,1fr)}}
+.crgrid{display:grid;gap:1.25rem;margin-top:1.25rem;grid-template-columns:repeat(auto-fill,minmax(min(100%,25rem),1fr));align-items:start}
+.crhead{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.8rem;align-items:center}
+.crname b{display:block;font-size:1.08rem;overflow-wrap:break-word}
+.crname small{display:block;color:var(--mute);font-size:.86rem}
+.crm{text-align:right;font-weight:700;font-size:1.1rem;white-space:nowrap}
+.crm small{display:block;font-weight:400;color:var(--mute);font-size:.8rem}
+.crbar{height:.9rem;margin-top:1.1rem;background:var(--soft);border-radius:99px;overflow:hidden}
+.crbar i{display:block;height:100%;background:var(--brand);border-radius:99px}
+.crpct{margin:.45rem 0 0;font-size:.92rem;color:var(--mute-t)}
+.crcard .eq span{min-width:0}
+@media(max-width:560px){.crhead{grid-template-columns:auto minmax(0,1fr)}.crm{grid-column:2;text-align:left;display:flex;gap:.4rem;align-items:baseline;flex-wrap:wrap}.crm small{display:inline}}
 </style>
 </head>
 <body>
@@ -210,6 +221,7 @@ dd.syncst{padding:0}
       <a href="#accueil" data-nav="accueil"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7M6 9.5V20h12V9.5"/></svg>Accueil</a>
       <a href="#operations" data-nav="operations"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>Opérations</a>
       <a href="#recurrentes" data-nav="recurrentes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2.5 20 5.5l-3 3M4 11.5V10a4.5 4.5 0 0 1 4.5-4.5H20M7 21.5l-3-3 3-3M20 12.5V14a4.5 4.5 0 0 1-4.5 4.5H4"/></svg>Récurrentes</a>
+      <a href="#credits" data-nav="credits"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 9.5 12 4.5l8.5 5M5.5 10.5v7M10 10.5v7M14 10.5v7M18.5 10.5v7M3.5 20h17"/></svg>Mes crédits</a>
       <a href="#budget" data-nav="budget"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 13.5A8.5 8.5 0 1 1 10.5 3.5v10z"/><path d="M14 3.2a8.5 8.5 0 0 1 6.8 6.8H14z"/></svg>Budget</a>
       <a href="#importer" data-nav="importer"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>Importer un relevé</a>
       <a href="#reglages" data-nav="reglages"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>Réglages</a>
@@ -248,6 +260,7 @@ dd.syncst{padding:0}
       <div class="panel"><div class="ph"><h2><span class="bub c3" aria-hidden="true">💸</span><span id="a-mt">Dépenses du mois</span></h2><a class="btn sm ghost" href="#budget">Budget</a></div><div id="a-cats"></div></div>
       <div class="panel"><div class="ph"><h2><span class="bub" aria-hidden="true">🗓️</span>À venir (30 jours)</h2><div class="btns"><button class="btn sm ghost" data-act="op-plan" type="button">+ Prévoir</button><a class="btn sm ghost" href="#recurrentes">Récurrentes</a></div></div><div id="a-up"></div></div>
     </div>
+    <div class="panel" id="a-credits-p" style="margin-top:1.25rem" hidden><div class="ph"><h2><span class="bub c3" aria-hidden="true">🏦</span>Mes crédits</h2><a class="btn sm ghost" href="#credits">Détails</a></div><p class="m0" id="a-credits"></p></div>
     <div class="panel" style="margin-top:1.25rem"><div class="ph"><h2><span class="bub c1" aria-hidden="true">🧾</span>Dernières opérations</h2><a class="btn sm ghost" href="#operations">Tout voir</a></div><div id="a-last"></div></div>
   </div>
 </section>
@@ -273,6 +286,16 @@ dd.syncst{padding:0}
       <div class="panel" id="rc-list"></div>
       <div class="panel"><h2 style="margin-bottom:.7rem">Prochaines échéances</h2><div id="rc-up"></div></div>
     </div>
+  </div>
+</section>
+
+<section class="view" id="v-credits" hidden>
+  <div class="page">
+    <div class="ph"><h1>Mes crédits</h1><button class="btn" data-act="credit-new" type="button">+ Ajouter un crédit</button></div>
+    <p class="hint" style="margin:-.3rem 0 1.1rem">Pour chaque prêt : la mensualité, ce que vous avez déjà remboursé et ce qu’il vous reste à payer. Tout est calculé à partir de la date de la première et de la dernière mensualité.</p>
+    <div class="kpis k4" id="cr-sum"></div>
+    <div class="crgrid" id="cr-list"></div>
+    <div id="cr-done" style="margin-top:1.25rem"></div>
   </div>
 </section>
 
@@ -354,6 +377,7 @@ dd.syncst{padding:0}
     <div class="moresheet" role="dialog" aria-modal="true" aria-label="Plus de sections">
       <div class="grab" aria-hidden="true"></div>
       <a href="#recurrentes" data-nav="recurrentes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2.5 20 5.5l-3 3M4 11.5V10a4.5 4.5 0 0 1 4.5-4.5H20M7 21.5l-3-3 3-3M20 12.5V14a4.5 4.5 0 0 1-4.5 4.5H4"/></svg>Opérations récurrentes</a>
+      <a href="#credits" data-nav="credits"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 9.5 12 4.5l8.5 5M5.5 10.5v7M10 10.5v7M14 10.5v7M18.5 10.5v7M3.5 20h17"/></svg>Mes crédits</a>
       <a href="#importer" data-nav="importer"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>Importer un relevé</a>
       <a href="#reglages" data-nav="reglages"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>Réglages</a>
       <button type="button" data-act="lock"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>Verrouiller l’appli</button>
