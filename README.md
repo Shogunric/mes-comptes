@@ -74,3 +74,9 @@ Réglages → « Télécharger le fichier chiffré », puis sur l'autre appareil
 - **Mouvements** : pages qui apparaissent en douceur, barres qui se remplissent, solde qui défile, fenêtres qui montent du bas (désactivés si le téléphone demande moins d’animations).
 - **Anneau du budget** sur l’accueil (part du budget du mois déjà utilisée).
 - Textes d’explication raccourcis.
+
+## Nouveautés 1.8.0 : relevé par compte et anti-doublons
+- **Relevé par compte** (Opérations) : en haut, une pastille par compte avec son solde. En touchant un compte, chaque opération affiche le **solde après l’opération**, comme un relevé bancaire, y compris les récurrentes et crédits encore à venir (en gris). En haut : solde aujourd’hui et solde prévu en fin de mois.
+- **Anti-doublons à la saisie** : avant d’enregistrer une opération déjà notée (même compte, même montant, à 3 jours près) ou qu’une récurrente ajoutera déjà toute seule, l’appli prévient. Toucher à nouveau « Ajouter » l’enregistre quand même. Même chose pour une récurrente ou un crédit qui existe déjà.
+- **Doublons possibles** : un bandeau dans Opérations les signale ; « Vérifier » les montre par paires pour supprimer celle en trop, ou « Ce n’est pas un doublon ». Les récurrentes en double sont signalées dans Récurrentes.
+- « Afficher toutes les opérations » montre tout l’historique d’un coup.
