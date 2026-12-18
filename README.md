@@ -80,3 +80,7 @@ Réglages → « Télécharger le fichier chiffré », puis sur l'autre appareil
 - **Anti-doublons à la saisie** : avant d’enregistrer une opération déjà notée (même compte, même montant, à 3 jours près) ou qu’une récurrente ajoutera déjà toute seule, l’appli prévient. Toucher à nouveau « Ajouter » l’enregistre quand même. Même chose pour une récurrente ou un crédit qui existe déjà.
 - **Doublons possibles** : un bandeau dans Opérations les signale ; « Vérifier » les montre par paires pour supprimer celle en trop, ou « Ce n’est pas un doublon ». Les récurrentes en double sont signalées dans Récurrentes.
 - « Afficher toutes les opérations » montre tout l’historique d’un coup.
+
+## Nouveautés 1.8.1 : mises à jour en un toucher
+- **Mises à jour en un toucher** : quand une nouvelle version est publiée, elle se télécharge toute seule ; un bandeau « Nouvelle version de l’appli prête » apparaît alors en haut de l’écran. « Mettre à jour » enregistre vos données puis recharge l’appli dans la nouvelle version (avec mot de passe, il faudra le retaper). « × » : la nouvelle version s’ouvrira la prochaine fois.
+- L’appli vérifie s’il existe une nouvelle version à l’ouverture, à chaque retour sur l’appli (téléphone) et toutes les 30 minutes.
